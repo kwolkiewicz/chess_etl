@@ -19,7 +19,7 @@ ALL_COLUMNS = [
     'BlackFideId', 'EventDate', 'EventType'
     # 'WhiteTeam', 'BlackTeam',
     #'CurrentPosition', 'Timezone', 'ECOUrl', 'StartTime','EndDate', 'EndTime', 'Link',
-    ,'Source'  
+    #,'Source'  
 ]
 METADATA_FILE = "metadata/last_id_lichess.txt"
 HISTORY_FILE = "metadata/processed_history.csv"
@@ -47,13 +47,11 @@ def parse_game(stream, stream_time = None): # stream time only for chesscom beca
             num_spaces = num_spaces + 1
         if num_spaces == 2:
             result['Moves'] = game
-            result['Source'] = 'lichess'
             if stream_time is not None:
                 result['time_class'] = next(stream_time)
             return result
     if result != {col: None for col in ALL_COLUMNS}:
         result['Moves'] = game
-        result['Source'] = 'lichess'
         if stream_time is not None:
                 result['time_class'] = next(stream_time)         
         return result
