@@ -1,4 +1,3 @@
-from anyio import Path
 import gc
 import pandas as pd
 from pathlib import Path
@@ -20,4 +19,4 @@ def find_eco(game_moves_text):
         current_sequence = " ".join(move_list[:i])
         if current_sequence in ECO_DICT:
             return ECO_DICT[current_sequence]
-    return "No opening found" 
+    return 0 
