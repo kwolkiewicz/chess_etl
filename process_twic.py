@@ -32,7 +32,7 @@ BASE_DIR = Path(__file__).resolve().parent
 TWIC_HISTORY_FILE = BASE_DIR / "metadata" / "processed_twic.csv"
 
 def parse_game(stream): 
-    result: dict[str, str | None] = {col: None for col in ALL_COLUMNS}
+    result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
     num_spaces = 0
     game =''
     for line in stream:    
@@ -50,11 +50,10 @@ def parse_game(stream):
             game=game + line[:-1] + ' '
         
         else:
-            #print('empty line')
             num_spaces = num_spaces + 1
         if num_spaces == 2:
             result['Moves'] = game
-            
+            result['ECO_ID'] = find_eco(game)     
             return result
     if result != {col: None for col in ALL_COLUMNS}:
         result['Moves'] = game
@@ -81,7 +80,6 @@ def process_from_file_id(file_name):
             with open(zip_path, 'wb') as f:
                 f.write(response.content)
             with zipfile.ZipFile(zip_path,'r') as z:
-                df_twic =pd.DataFrame()
                 for file in z.namelist():
                     with z.open(file) as f:
                         stream = io.TextIOWrapper(f, encoding='latin-1')
