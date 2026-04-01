@@ -119,8 +119,7 @@ else:
     df = pd.read_csv(TWIC_HISTORY_FILE)
     df = df.sort_values(by=['file_name'], ascending=[False])
     latest_row = df.iloc[0]
-    latest_year = latest_row['year']
-    latest_month = latest_row['month']
+    file_name = latest_row['file_name']
 
 df_to_save = process_from_file_id(file_name)
 df_to_save = pd.concat([df, df_to_save], ignore_index=True)
