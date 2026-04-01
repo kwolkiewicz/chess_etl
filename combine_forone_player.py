@@ -5,6 +5,7 @@ import re
 from find_eco import find_eco
 from typing import cast, BinaryIO
 from pathlib import Path
+from weather import fetch_weather_data
 ALL_COLUMNS = ["Event", "Site", "Date", "White", "Black", "Result",
                "UTCDate", "UTCTime", "WhiteElo", "BlackElo", "TimeControl", "Termination", 
 ]
@@ -13,7 +14,7 @@ BASE_DIR = Path(__file__).resolve().parent
 # https://api.chess.com/pub/player/toniejatoty/games/2020/07
 # Event, Site, Date, Round, White, Black, Result, CurrentPosition, Timezone, ECO, ECOUrl, UTCDate, UTCTime, WhiteElo, BlackElo,
 # TimeControl, Termination, StartTime, EndDate, EndTime, Link, 
-# Jakoś inaczej time_control, end_time(linuxowe), rated, tcn, uuid, initial_setup, fen, time_class, rules, 
+# Additional fields are named differently: time_control, end_time (unix), rated, tcn, uuid, initial_setup, fen, time_class, rules,
 # white:
 #    rating, result, @id, username, uuid, 
 # black:
@@ -68,16 +69,16 @@ def parse_game_lichess(stream):
     result: dict[str, str | int | None] = {col: None for col in ALL_COLUMNS}
     game_moves = []
     variant_flag = True
-    is_rated = True # Domyślnie, sprawdzimy w nagłówkach
+    is_rated = True 
 
-    # 1. Pomiń ewentualne puste linie na początku
+
     line = stream.readline()
     while line and not line.strip():
         line = stream.readline()
     
-    if not line: return None # Koniec strumienia
+    if not line: return None  
 
-    # 2. Czytaj nagłówki (zaczynają się od '[')
+
     while line and line.startswith('['):
         match = re.search(r'\[(\w+)\s+"(.*?)"\]', line)
         if match:
@@ -87,25 +88,22 @@ def parse_game_lichess(stream):
             elif key == 'Variant' and content != 'Standard':
                 variant_flag = False
             if key == 'Event' and 'casual' in content:
-                is_rated = False # Oznaczamy partie towarzyskie
+                is_rated = False 
         line = stream.readline()
 
-    # 3. Pomiń pusta linię między nagłówkami a ruchami
+
     while line and not line.strip():
         line = stream.readline()
 
-    # 4. Czytaj ruchy (aż do kolejnej pustej linii lub końca)
     while line and line.strip():
-        # Czyszczenie ruchów
+
         clean = re.sub(r'\{.*?\}|\d+\.\.\.', '', line)
         game_moves.append(clean)
         line = stream.readline()
 
-    # Filtrowanie wariantów
     if not variant_flag:
         return {col: None for col in ALL_COLUMNS}
 
-    # Łączenie ruchów w jeden ciąg
     full_moves = " ".join(game_moves).replace('\n', ' ').strip()
     result['Moves'] = re.sub(r'\s+', ' ', full_moves)
     result['ECO_ID'] = find_eco(result['Moves'])
@@ -137,7 +135,7 @@ def create_chesscom_rating_history(username, df_chesscom):
             
     return bullet_games, blitz_games, rapid_games
 
-def find_games_by_chesscom_nick(username):
+def find_games_by_chesscom_username(username):
     chess_games = []
     archives_url = f"https://api.chess.com/pub/player/{username}/games/archives"
     headers = {'User-Agent': 'Chess_ETL'}
@@ -186,7 +184,7 @@ def create_lichess_rating_history(username):
                     rapid_games.append({'Rating': [point[3]], 'Date': [pd.Timestamp(year=point[0], month=point[1]+1, day=point[2])], 'Tempo': ['Rapid']})
     return bullet_games, blitz_games, rapid_games
  
-def find_games_by_lichess_nick(username):
+def find_games_by_lichess_username(username):
     url = f'https://lichess.org/api/games/user/{username}'
     response = requests.get(url, stream=True)
     if response.status_code != 200:
@@ -199,15 +197,14 @@ def find_games_by_lichess_nick(username):
     while True:
         res = parse_game_lichess(stream)
         
-        if res is None: # Koniec danych w strumieniu
+        if res is None:
             break
             
         if res != {col: None for col in ALL_COLUMNS}:
             lichess_games.append(res)
             count += 1
-            # 3. Widzisz postęp na bieżąco!
             if count % 100 == 0:
-                print(f"Pobrano już {count} partii...")
+                print(f"Downloaded {count} games")
     bullet, blitz, rapid = create_lichess_rating_history(username)
     return pd.DataFrame(lichess_games), bullet, blitz, rapid
 
@@ -217,7 +214,7 @@ def get_player_full_profile_fide(fide_id):
     master_path = BASE_DIR / 'data_warehouse' / 'players' / 'players_master.parquet'
     
     if not points_dir.exists():
-        print("❌ Baza rankingów nie istnieje!")
+        
         return None
 
 
@@ -226,7 +223,7 @@ def get_player_full_profile_fide(fide_id):
     player_history = df_ratings[df_ratings['fide_id'] == int(fide_id)].copy()
     
     if player_history.empty:
-        print(f"⚠️ Nie znaleziono historii rankingów dla ID: {fide_id}")
+        print(f"⚠️ No rating history found for ID: {fide_id}")
         return None
 
     player_history = player_history.sort_values(by=['year', 'month'], ascending=[False, False])
@@ -237,7 +234,7 @@ def get_player_full_profile_fide(fide_id):
         
         if not player_info.empty:
             info = player_info.iloc[0]
-            print(f"👤 Gracz: {info['name']} ({info['federation']}) | Tytuł: {info['title']}")
+            print(f"👤 Player: {info['name']} ({info['federation']}) | Title: {info['title']}")
     
     return player_history
 
@@ -245,10 +242,10 @@ def find_games_by_fide_id(fide_id):
     twic_dir = BASE_DIR / "data_warehouse" / "twic"
     
     if not twic_dir.exists():
-        print("Folder bazy danych TWIC nie istnieje!")
+        print("TWIC database folder does not exist!")
         return pd.DataFrame()
 
-    print(f"Przeszukiwanie bazy dla FIDE ID: {fide_id}...")
+    print(f"Searching database for FIDE ID: {fide_id}...")
     df = pd.read_parquet(twic_dir, engine='pyarrow')
 
     fide_id_str = str(fide_id)
@@ -260,92 +257,11 @@ def find_games_by_fide_id(fide_id):
 
     return player_games
 
+lichess_username = 'PolishGegacz'
+fide_id = 2016192#1503014
 
+df_twic = find_games_by_fide_id(fide_id)
 
-username_lichess = 'toniejatoty'
-fide_id = 1503014
-#print(find_games_by_lichess_nick(username_lichess))
-#print(find_games_by_chesscom_nick(username_lichess))
-print(find_games_by_fide_id(fide_id))
-print(get_player_full_profile_fide(fide_id))
+df_twic_weather = fetch_weather_data(df_twic, "Warsaw")
+print(df_twic_weather)
 
-
-
-
-
-
-
-
-import matplotlib.pyplot as plt
-
-def plot_ratings_separated(chesscom_results, lichess_results, fide_df):
-    """
-    Tworzy trzy osobne wykresy dla FIDE, Chess.com i Lichess.
-    """
-    # Tworzymy figurę z 3 podwykresami (3 wiersze, 1 kolumna)
-    fig, (ax_fide, ax_cc, ax_li) = plt.subplots(3, 1, figsize=(12, 18))
-    plt.subplots_adjust(hspace=0.4) # Odstęp między wykresami
-
-    # --- 1. WYKRES FIDE (Górny) ---
-    if fide_df is not None and not fide_df.empty:
-        fide_copy = fide_df.copy()
-        fide_copy['Date'] = pd.to_datetime(fide_copy[['year', 'month']].assign(day=1))
-        for tempo in fide_copy['Tempo'].unique():
-            subset = fide_copy[fide_copy['Tempo'] == tempo].sort_values('Date')
-            ax_fide.plot(subset['Date'], subset['Rating'], marker='o', label=f'FIDE {tempo.capitalize()}')
-        
-        ax_fide.set_title("Progresja Rankingu FIDE", fontsize=14, fontweight='bold')
-        ax_fide.set_ylabel("Rating Elo", fontsize=12)
-        ax_fide.legend(loc='upper left')
-        ax_fide.grid(True, linestyle='--', alpha=0.7)
-
-    # --- FUNKCJA POMOCNICZA DO ONLINE ---
-    def get_clean_df(data_list):
-        if not data_list: return pd.DataFrame()
-        flat_data = []
-        for entry in data_list:
-            # Rozpakowujemy ewentualne listy [wartość] (specyfika Twojego Lichess)
-            row = {k: (v[0] if isinstance(v, list) else v) for k, v in entry.items()}
-            flat_data.append(row)
-        return pd.DataFrame(flat_data).sort_values('Date')
-
-    # --- 2. WYKRES CHESS.COM (Środkowy) ---
-    _, cc_bullet, cc_blitz, cc_rapid = chesscom_results
-    for data, label in [(cc_bullet, 'Bullet'), (cc_blitz, 'Blitz'), (cc_rapid, 'Rapid')]:
-        df = get_clean_df(data)
-        if not df.empty:
-            ax_cc.plot(df['Date'], df['Rating'], label=label, linewidth=2)
-    
-    ax_cc.set_title("Historia Rankingu Chess.com", fontsize=14, fontweight='bold')
-    ax_cc.set_ylabel("Rating Glicko-2", fontsize=12)
-    ax_cc.legend(loc='upper left')
-    ax_cc.grid(True, linestyle='--', alpha=0.7)
-
-    # --- 3. WYKRES LICHESS (Dolny) ---
-    _, li_bullet, li_blitz, li_rapid = lichess_results
-    for data, label in [(li_bullet, 'Bullet'), (li_blitz, 'Blitz'), (li_rapid, 'Rapid')]:
-        df = get_clean_df(data)
-        if not df.empty:
-            ax_li.plot(df['Date'], df['Rating'], label=label, linewidth=2)
-
-    ax_li.set_title("Historia Rankingu Lichess", fontsize=14, fontweight='bold')
-    ax_li.set_ylabel("Rating Glicko-2", fontsize=12)
-    ax_li.set_xlabel("Data", fontsize=12)
-    ax_li.legend(loc='upper left')
-    ax_li.grid(True, linestyle='--', alpha=0.7)
-
-    # Wyświetlenie wszystkiego
-    plt.show()
-
-# --- URUCHOMIENIE ---
-username = 'toniejatoty'
-fide_id = 1503014
-
-print("Pobieranie danych...")
-# Tu używamy Twoich istniejących funkcji
-res_chesscom = find_games_by_chesscom_nick(username)
-res_lichess = find_games_by_lichess_nick(username)
-res_fide = get_player_full_profile_fide(fide_id)
-
-print("Generowanie 3 osobnych wykresów...")
-plot_ratings_separated(res_chesscom, res_lichess, res_fide)
