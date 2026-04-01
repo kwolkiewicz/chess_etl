@@ -1,9 +1,11 @@
++ = done, ? = not sure to implement, "" not done
 In online there is cloak in moves maybe also parse
-After load all twic get all unique cities and create mapping utc
-check eco
+? After load all twic get all unique cities and create mapping utc
++ check eco
 maybe as engineer project it will be beater to web scrap fide rating
 combine lichess chesscom redundancy 
 also maybe parse game function redundancy separate file which will process it
 lichess fetch one player examine
 maybe parameters in api rated standard chess to fetch faster
 comparing twic data conutry city to location maybe also compare conutry code 
+examine how exacly pgn format looks like becouse i am not sure if my parser will deal with all the cases
