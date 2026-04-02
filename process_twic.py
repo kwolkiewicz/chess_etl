@@ -30,6 +30,8 @@ ALL_COLUMNS = [
 ]
 BASE_DIR = Path(__file__).resolve().parent
 TWIC_HISTORY_FILE = BASE_DIR / "metadata" / "processed_twic.csv"
+FINAL_DIR = BASE_DIR / "data_warehouse" / "twic"
+TMP_DIR = BASE_DIR / "data_warehouse" /'tmp'/ "twic"
 
 def parse_game(stream): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
@@ -61,18 +63,15 @@ def parse_game(stream):
         return result
     return None
 def process_from_file_id(file_name):
-    output_dir = BASE_DIR / "data_warehouse" / "twic"
-    df_to_save = pd.DataFrame(columns=['file_name'])
-    df_to_save = df_to_save.astype({'file_name': int})
     while True:
         file_name+=1 
         url = f'https://theweekinchess.com/zips/twic{file_name}g.zip'
-        os.makedirs(output_dir, exist_ok=True)
-        zip_path = output_dir / f'twic{file_name}g.zip'
+        os.makedirs(TMP_DIR, exist_ok=True)
+        zip_path = TMP_DIR / f'twic{file_name}g.zip'
         headers = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
-}
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+        }
         response = requests.get(url, headers=headers, timeout=15)
         
         if response.status_code == 200:
@@ -95,19 +94,24 @@ def process_from_file_id(file_name):
                 df_games['month'] = df_games['Date'].str[5:7].astype(int)
                 df_games['day'] = df_games['Date'].str[8:10].astype(int)
                 df_games.to_parquet(
-                output_dir,
+                FINAL_DIR,
                 engine='pyarrow',
                 index=False,
                 partition_cols=['year', 'month', 'day']
                 )
-            df_to_save = pd.concat([df_to_save, pd.DataFrame({
-                        'file_name': [file_name]
-                    })], ignore_index=True)
+                
+                checkpoint_df = pd.DataFrame({'file_name': [file_name]})
+                checkpoint_df.to_csv(
+                    TWIC_HISTORY_FILE, 
+                    mode='a', 
+                    index=False,
+                    header=False 
+                )
             os.remove(zip_path)
         else:
             print(f"File twic{file_name}g.zip not found. Stopping.")
             
-            return df_to_save
+            return 
 
 
 os.makedirs(TWIC_HISTORY_FILE.parent, exist_ok=True)
