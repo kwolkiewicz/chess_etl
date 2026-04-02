@@ -1,4 +1,5 @@
 import io
+import shutil
 import pandas as pd
 from pathlib import Path
 import requests
@@ -31,6 +32,9 @@ ALL_COLUMNS = [
 ]
 BASE_DIR = Path(__file__).resolve().parent
 LICHESS_HISTORY_FILE = BASE_DIR / "metadata" / "processed_lichess.csv"
+TMP_DIR = r'E:\tmp' #BASE_DIR / "tmp"
+FINAL_DIR = r"E:\Nowy folder" #BASE_DIR / "data_warehouse" / "lichess"
+
 BATCH_SIZE = 100000
 def parse_game(stream): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
@@ -75,12 +79,20 @@ def save_to_parquet(games_list, output_dir):
         index=False,
         partition_cols=['year', 'month', 'day']
         )
-    
+def moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR):
+    tmp_dir = Path(TMP_DIR)
+    final_dir = Path(FINAL_DIR)
 
+    for item in tmp_dir.iterdir():
+        target = final_dir / item.name
+        
+        if target.exists():
+            for subitem in item.iterdir():
+                shutil.move(str(subitem), str(target / subitem.name))
+            item.rmdir()
+        else:
+            shutil.move(str(item), str(target))
 def process_from_file_id(year, month):
-    output_dir = r"E:\Nowy folder" #BASE_DIR / "data_warehouse" / "lichess"
-    df_to_save = pd.DataFrame(columns=['year', 'month'])
-    df_to_save = df_to_save.astype({'year': int, 'month': int})
     while True:
         month+=1 
         if month > 12:
@@ -91,7 +103,7 @@ def process_from_file_id(year, month):
         else:            
             month_str = str(month)
         url = f"https://database.lichess.org/standard/lichess_db_standard_rated_{year}-{month_str}.pgn.zst"
-        os.makedirs(output_dir, exist_ok=True)
+        os.makedirs(FINAL_DIR, exist_ok=True)
         with requests.get(url, stream=True, timeout=15) as r:
             if r.status_code == 200:
                 dctx = zstd.ZstdDecompressor()
@@ -108,21 +120,26 @@ def process_from_file_id(year, month):
                             if counter % BATCH_SIZE == 0:
                                 #print(games_list)
                                 print(f"Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}")
-                                save_to_parquet(games_list, output_dir)
+                                save_to_parquet(games_list, TMP_DIR)
                                 games_list = []
                         if res is None:
                             break
 
 
                 if games_list:
-                    save_to_parquet(games_list, output_dir)
-                df_to_save = pd.concat([df_to_save, pd.DataFrame({
-                            'year': [year], 'month': [month]
-                        })], ignore_index=True)
-            else:
-                print(f"File lichess_db_standard_rated_{year}-{month_str}.pgn.zst not found. Stopping.")
+                    save_to_parquet(games_list, TMP_DIR)
                 
-                return df_to_save
+                moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR)
+                checkpoint_df = pd.DataFrame({'year': [year], 'month': [month]})
+                checkpoint_df.to_csv(
+                    LICHESS_HISTORY_FILE, 
+                    mode='a', 
+                    index=False,
+                    header=False 
+                )
+            else:
+                print(f"File lichess_db_standard_rated_{year}-{month_str}.pgn.zst not found. Stopping.")             
+                return 
 
 
 os.makedirs(LICHESS_HISTORY_FILE.parent, exist_ok=True)
@@ -130,6 +147,7 @@ if not LICHESS_HISTORY_FILE.exists():
     year = 2020
     month = 12
     df = pd.DataFrame(columns=['year', 'month'])
+    df.to_csv(LICHESS_HISTORY_FILE, index=False)
 else:
     df = pd.read_csv(LICHESS_HISTORY_FILE)
     df = df.sort_values(by=['year', 'month'], ascending=[False, False])
@@ -137,6 +155,7 @@ else:
     year = latest_row['year']
     month = latest_row['month']
 
-df_to_save = process_from_file_id(year, month)
-df_to_save = pd.concat([df, df_to_save], ignore_index=True)
-df_to_save.to_csv(LICHESS_HISTORY_FILE, index=False)
+process_from_file_id(year, month)
+
+#df_to_save = pd.concat([df, df_to_save], ignore_index=True)
+#df_to_save.to_csv(LICHESS_HISTORY_FILE, index=False)
