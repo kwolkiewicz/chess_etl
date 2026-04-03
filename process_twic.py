@@ -90,6 +90,7 @@ def process_from_file_id(file_name):
                                 break
             if games_list:
                 df_games = pd.DataFrame(games_list)
+                df_games = df_games.rename(columns={'WhiteFideId': 'White', 'BlackFideId': 'Black'})
                 df_games['year'] = df_games['Date'].str[:4].astype(int)
                 df_games['month'] = df_games['Date'].str[5:7].astype(int)
                 df_games['day'] = df_games['Date'].str[8:10].astype(int)
@@ -99,6 +100,7 @@ def process_from_file_id(file_name):
                 index=False,
                 partition_cols=['year', 'month', 'day']
                 )
+                
                 
                 checkpoint_df = pd.DataFrame({'file_name': [file_name]})
                 checkpoint_df.to_csv(
@@ -125,6 +127,4 @@ else:
     latest_row = df.iloc[0]
     file_name = latest_row['file_name']
 
-df_to_save = process_from_file_id(file_name)
-df_to_save = pd.concat([df, df_to_save], ignore_index=True)
-df_to_save.to_csv(TWIC_HISTORY_FILE, index=False)
+process_from_file_id(file_name)
