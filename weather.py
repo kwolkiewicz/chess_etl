@@ -50,7 +50,7 @@ def fetch_weather_data(df, online_city=None):
         def match_weather(row):
             day_weather = weather_df[weather_df['time'].dt.date == pd.to_datetime(row['Date']).date()]
 
-            if 'UTCTime' in row:
+            if 'UTCTime' in row and pd.notna(row['UTCTime']):
                 game_time = pd.to_datetime(row['Date'] + ' ' + row['UTCTime'])
                 idx = (day_weather['time'] - game_time).abs().idxmin()
                 weather_row = day_weather.loc[idx]
