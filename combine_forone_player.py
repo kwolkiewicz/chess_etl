@@ -272,10 +272,8 @@ def find_games_by_fide_id(fide_id):
 
     fide_id_str = str(fide_id)
 
-    player_games = df[
-        (df['White'] == fide_id_str) | 
-        (df['Black'] == fide_id_str)
-    ]
+    player_games = df[(df['White'] == fide_id_str) | 
+        (df['Black'] == fide_id_str)].copy()
     player_games['Source'] = 'fide'
 
     return player_games
@@ -290,8 +288,10 @@ def get_player_info(lichess_username, chesscom_username, fide_id):
         df_fide_history = get_player_full_profile_fide(fide_id)
         df_twic_games = find_games_by_fide_id(fide_id)
     
-    
-    return  pd.concat([df_lichess, df_chesscom, df_twic_games], ignore_index=True), pd.concat([lichess_ratings, chesscom_ratings, df_fide_history], ignore_index=True)
+    games = pd.concat([df_lichess, df_chesscom, df_twic_games], ignore_index=True)
+    points = pd.concat([lichess_ratings, chesscom_ratings, df_fide_history], ignore_index=True)
+    geames_with_weather = fetch_weather_data(games, "Warsaw")    
+    return   geames_with_weather, points
 # lichess_username = 'PolishGegacz'
 # chesscom_username = 'toniejatoty'
 # fide_id = 2016192#1503014
