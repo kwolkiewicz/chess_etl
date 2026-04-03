@@ -21,6 +21,12 @@ BASE_DIR = Path(__file__).resolve().parent
 #    rating, result, @id, username, uuid,   
 # eco
 
+# https://lichess.org/api/user/toniejatoty/games/user/PolishGegacz
+#Event, Site, Date, Round, White, Black, Result, GameId, UTCDate, 
+#UTCTime, WhiteElo, BlackElo, WhiteRatingDiff, BlackRatingDiff,
+#  Variant, TimeControl, Eco, Termination
+
+
 
 def parse_game_chesscom(stream,stream_time, stream_rated, stream_rules, stream_fen):
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
@@ -62,10 +68,11 @@ def parse_game_chesscom(stream,stream_time, stream_rated, stream_rules, stream_f
         result['Moves'] = game
         result['ECO_ID'] = find_eco(game)
         result['time_class'] = stream_time
+        result['Source'] = 'chesscom'
         return result
     return None
 
-def parse_game_lichess(stream): 
+def parse_game_lichess(stream, source): 
     result: dict[str, str | int | None] = {col: None for col in ALL_COLUMNS}
     game_moves = []
     variant_flag = True
@@ -83,6 +90,7 @@ def parse_game_lichess(stream):
         match = re.search(r'\[(\w+)\s+"(.*?)"\]', line)
         if match:
             key, content = match.groups()
+
             if key in ALL_COLUMNS:
                 result[key] = content
             elif key == 'Variant' and content != 'Standard':
@@ -107,7 +115,10 @@ def parse_game_lichess(stream):
     full_moves = " ".join(game_moves).replace('\n', ' ').strip()
     result['Moves'] = re.sub(r'\s+', ' ', full_moves)
     result['ECO_ID'] = find_eco(result['Moves'])
-    
+    result['Source'] = source
+    event_val = str(result.get('Event') or "")
+    event_parts = event_val.split(' ')
+    result['time_class'] = event_parts[1]  
     if not is_rated: return {col: None for col in ALL_COLUMNS}
 
     return result
@@ -125,24 +136,26 @@ def create_chesscom_rating_history(username, df_chesscom):
             rating = row.WhiteElo
         else:
             rating = row.BlackElo
-        date = pd.to_datetime(row.Index)
+        date = pd.to_datetime(row.Index).date()
         if tempo == 'bullet':
-            bullet_games.append({'Rating': rating, 'Date': date, 'Tempo': 'Bullet'})
+            bullet_games.append({'Rating': rating, 'Date': date, 'Tempo': 'Bullet', 'Source': 'chesscom'})
         if tempo == 'blitz':
-            blitz_games.append({'Rating': rating, 'Date': date, 'Tempo': 'Blitz'})
+            blitz_games.append({'Rating': rating, 'Date': date, 'Tempo': 'Blitz', 'Source': 'chesscom'})
         if tempo == 'rapid':
-            rapid_games.append({'Rating': rating, 'Date': date, 'Tempo': 'Rapid'})
+            rapid_games.append({'Rating': rating, 'Date': date, 'Tempo': 'Rapid', 'Source': 'chesscom'})
             
     return bullet_games, blitz_games, rapid_games
 
 def find_games_by_chesscom_username(username):
+    if not username:
+        return pd.DataFrame(), pd.DataFrame()
     chess_games = []
     archives_url = f"https://api.chess.com/pub/player/{username}/games/archives"
     headers = {'User-Agent': 'Chess_ETL'}
     response = requests.get(archives_url, headers=headers)
     if response.status_code !=200:
         print('Error fetching archives:', response.status_code)
-        exit()
+        return pd.DataFrame(), pd.DataFrame()
     archives = response.json()['archives']
     for archive_url in archives:
         archive_response = requests.get(archive_url, headers=headers)
@@ -162,9 +175,11 @@ def find_games_by_chesscom_username(username):
             print(f"Error downloading {archive_url}: {archive_response.status_code}")
     df = pd.DataFrame(chess_games)
     bullet, blitz, rapid = create_chesscom_rating_history(username, df)
-    return df, bullet, blitz, rapid
+    ratings = pd.DataFrame(bullet + blitz + rapid)
+    return df, ratings
 
 def create_lichess_rating_history(username):
+        
     points_df=pd.DataFrame(columns = ['PlayerID', 'Rating', 'Date', 'Tempo'])
     points_df = points_df.astype({'PlayerID': int, 'Rating': int, 'Date': 'datetime64[ns]', 'Tempo': 'category'})
     response = requests.get(f"https://lichess.org/api/user/{username}/rating-history")
@@ -175,27 +190,29 @@ def create_lichess_rating_history(username):
         for entry in response.json():
             if entry['name'] == 'Bullet':
                 for point in entry['points']:
-                    bullet_games.append({'Rating': [point[3]], 'Date': [pd.Timestamp(year=point[0], month=point[1]+1, day=point[2])], 'Tempo': ['Bullet']})
+                    bullet_games.append({'Rating': point[3], 'Date': pd.Timestamp(year=point[0], month=point[1]+1, day=point[2]).date(), 'Tempo': 'Bullet', 'Source': 'lichess'})
             if entry['name'] == 'Blitz':
                 for point in entry['points']:
-                    blitz_games.append({'Rating': [point[3]], 'Date': [pd.Timestamp(year=point[0], month=point[1]+1, day=point[2])], 'Tempo': ['Blitz']})
+                    blitz_games.append({'Rating': point[3], 'Date': pd.Timestamp(year=point[0], month=point[1]+1, day=point[2]).date(), 'Tempo': 'Blitz', 'Source': 'lichess'})
             if entry['name'] == 'Rapid':
                 for point in entry['points']:
-                    rapid_games.append({'Rating': [point[3]], 'Date': [pd.Timestamp(year=point[0], month=point[1]+1, day=point[2])], 'Tempo': ['Rapid']})
+                    rapid_games.append({'Rating': point[3], 'Date': pd.Timestamp(year=point[0], month=point[1]+1, day=point[2]).date(), 'Tempo': 'Rapid', 'Source': 'lichess'})
     return bullet_games, blitz_games, rapid_games
  
 def find_games_by_lichess_username(username):
+    if not username:
+        return pd.DataFrame(), pd.DataFrame()
     url = f'https://lichess.org/api/games/user/{username}'
     response = requests.get(url, stream=True)
     if response.status_code != 200:
         print('Error fetching games:', response.status_code)
-        return pd.DataFrame()
+        return pd.DataFrame(), pd.DataFrame()
     lichess_games = []
     response.raw.decode_content = True
     stream = io.TextIOWrapper(cast(BinaryIO, response.raw), encoding='utf-8')
     count = 0
     while True:
-        res = parse_game_lichess(stream)
+        res = parse_game_lichess(stream, 'lichess')
         
         if res is None:
             break
@@ -206,16 +223,17 @@ def find_games_by_lichess_username(username):
             if count % 100 == 0:
                 print(f"Downloaded {count} games")
     bullet, blitz, rapid = create_lichess_rating_history(username)
-    return pd.DataFrame(lichess_games), bullet, blitz, rapid
+    ratings = pd.DataFrame(bullet + blitz + rapid)
+    
+    return pd.DataFrame(lichess_games), ratings
 
 def get_player_full_profile_fide(fide_id):
 
-    points_dir = BASE_DIR / "data_warehouse" / "points" / "fide_ratings"
-    master_path = BASE_DIR / 'data_warehouse' / 'players' / 'players_master.parquet'
+    points_dir = BASE_DIR / "data_warehouse" / "points"
+    #master_path = BASE_DIR / 'data_warehouse' / 'players' / 'players_master.parquet'
     
     if not points_dir.exists():
-        
-        return None
+        return pd.DataFrame()
 
 
     df_ratings = pd.read_parquet(points_dir, engine='pyarrow')
@@ -224,17 +242,20 @@ def get_player_full_profile_fide(fide_id):
     
     if player_history.empty:
         print(f"⚠️ No rating history found for ID: {fide_id}")
-        return None
+        return pd.DataFrame()
 
     player_history = player_history.sort_values(by=['year', 'month'], ascending=[False, False])
-
-    if master_path.exists():
-        df_master = pd.read_parquet(master_path)
-        player_info = df_master[df_master['fide_id'] == int(fide_id)]
+    player_history['day'] =1
+    player_history['Date'] = pd.to_datetime(player_history[['year', 'month','day']]).dt.date
+    player_history = player_history.drop(columns=['fide_id', 'year', 'month', 'day'])
+    player_history['Source'] = 'fide'
+    #if master_path.exists():
+        #df_master = pd.read_parquet(master_path)
+        # player_info = df_master[df_master['fide_id'] == int(fide_id)]
         
-        if not player_info.empty:
-            info = player_info.iloc[0]
-            print(f"👤 Player: {info['name']} ({info['federation']}) | Title: {info['title']}")
+        # if not player_info.empty:
+        #     info = player_info.iloc[0]
+        #     print(f"👤 Player: {info['name']} ({info['federation']}) | Title: {info['title']}")
     
     return player_history
 
@@ -247,21 +268,44 @@ def find_games_by_fide_id(fide_id):
 
     print(f"Searching database for FIDE ID: {fide_id}...")
     df = pd.read_parquet(twic_dir, engine='pyarrow')
+    df = df.drop(columns=['year', 'month', 'day'])
 
     fide_id_str = str(fide_id)
 
     player_games = df[
-        (df['WhiteFideId'] == fide_id_str) | 
-        (df['BlackFideId'] == fide_id_str)
+        (df['White'] == fide_id_str) | 
+        (df['Black'] == fide_id_str)
     ]
+    player_games['Source'] = 'fide'
 
     return player_games
 
-lichess_username = 'PolishGegacz'
-fide_id = 2016192#1503014
+def get_player_info(lichess_username, chesscom_username, fide_id):
+    df_lichess = lichess_ratings = df_chesscom = chesscom_ratings = df_fide_history = df_twic_games = pd.DataFrame()
+    if lichess_username:
+        df_lichess, lichess_ratings = find_games_by_lichess_username(lichess_username)
+    if chesscom_username:
+        df_chesscom, chesscom_ratings = find_games_by_chesscom_username(chesscom_username)
+    if fide_id:
+        df_fide_history = get_player_full_profile_fide(fide_id)
+        df_twic_games = find_games_by_fide_id(fide_id)
+    
+    
+    return  pd.concat([df_lichess, df_chesscom, df_twic_games], ignore_index=True), pd.concat([lichess_ratings, chesscom_ratings, df_fide_history], ignore_index=True)
+# lichess_username = 'PolishGegacz'
+# chesscom_username = 'toniejatoty'
+# fide_id = 2016192#1503014
+# if lichess_username is not None:
+#     df_lichess, lichess_bullet, lichess_blitz, lichess_rapid = find_games_by_lichess_username(lichess_username)
+# if chesscom_username is not None:
+#     df_chesscom, chesscom_bullet, chesscom_blitz, chesscom_rapid = find_games_by_chesscom_username(chesscom_username)
+# if fide_id is not None:
+#     df_fide_history = get_player_full_profile_fide(fide_id)
+#     df_twic_games = find_games_by_fide_id(fide_id)
+# #df_games = pd.concat([df_lichess, df_chesscom, df_twic_games], ignore_index=True)
 
-df_twic = find_games_by_fide_id(fide_id)
 
-df_twic_weather = fetch_weather_data(df_twic, "Warsaw")
-print(df_twic_weather)
+
+# #df_twic_weather = fetch_weather_data(df_twic_games, "Warsaw")
+# #print(df_twic_weather)
 
