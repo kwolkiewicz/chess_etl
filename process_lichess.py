@@ -32,9 +32,9 @@ ALL_COLUMNS = [
 ]
 BASE_DIR = Path(__file__).resolve().parent
 LICHESS_HISTORY_FILE = BASE_DIR / "metadata" / "processed_lichess.csv"
-TMP_DIR = r'E:\tmp' #BASE_DIR / "tmp"
-FINAL_DIR = r"E:\Nowy folder" #BASE_DIR / "data_warehouse" / "lichess"
-
+TMP_DIR = Path(r"E:\tmp") #BASE_DIR / "tmp"
+FINAL_DIR = Path(r"E:\Nowy folder") #BASE_DIR / "data_warehouse" / "lichess"
+TMP_FILE = TMP_DIR / "lichess_temp.pgn.zst"
 BATCH_SIZE = 100000
 def parse_game(stream): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
@@ -84,14 +84,16 @@ def moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR):
     final_dir = Path(FINAL_DIR)
 
     for item in tmp_dir.iterdir():
-        target = final_dir / item.name
-        
-        if target.exists():
-            for subitem in item.iterdir():
-                shutil.move(str(subitem), str(target / subitem.name))
-            item.rmdir()
-        else:
-            shutil.move(str(item), str(target))
+        if item.is_dir():
+            target = final_dir / item.name
+            
+            if target.exists():
+                for subitem in item.iterdir():
+                    shutil.move(str(subitem), str(target / subitem.name))
+                item.rmdir()
+            else:
+                shutil.move(str(item), str(target))
+    
 def process_from_file_id(year, month):
     while True:
         month+=1 
@@ -104,43 +106,51 @@ def process_from_file_id(year, month):
             month_str = str(month)
         url = f"https://database.lichess.org/standard/lichess_db_standard_rated_{year}-{month_str}.pgn.zst"
         os.makedirs(FINAL_DIR, exist_ok=True)
-        with requests.get(url, stream=True, timeout=15) as r:
+        with requests.get(url, stream=True, timeout=30) as r:
             if r.status_code == 200:
-                dctx = zstd.ZstdDecompressor()
-                raw_stream = typing.cast(typing.IO[bytes], r.raw)
-                with dctx.stream_reader(raw_stream) as reader:
-                    stream = io.TextIOWrapper(reader, encoding='utf-8')
-                    games_list = []
-                    counter = 0
-                    while True:
-                        res =parse_game(stream)
-                        if res is not None:
-                            games_list.append(res)
-                            counter += 1
-                            if counter % BATCH_SIZE == 0:
-                                #print(games_list)
-                                print(f"Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}")
-                                save_to_parquet(games_list, TMP_DIR)
-                                games_list = []
-                        if res is None:
-                            break
-
-
-                if games_list:
-                    save_to_parquet(games_list, TMP_DIR)
-                
-                moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR)
-                checkpoint_df = pd.DataFrame({'year': [year], 'month': [month]})
-                checkpoint_df.to_csv(
-                    LICHESS_HISTORY_FILE, 
-                    mode='a', 
-                    index=False,
-                    header=False 
-                )
+                with open(TMP_FILE, 'wb') as f:
+                    downloaded = 0
+                    for chunk in r.iter_content(chunk_size=8192 * 1024):
+                        f.write(chunk)
+                        downloaded += len(chunk)
+                        print(f"Downloaded: {downloaded / (1024**3):.2f} GB", end='\r')
             else:
                 print(f"File lichess_db_standard_rated_{year}-{month_str}.pgn.zst not found. Stopping.")             
                 return 
 
+        with open(TMP_FILE, 'rb') as f:
+
+            dctx = zstd.ZstdDecompressor()
+            with dctx.stream_reader(f) as reader:
+                stream = io.TextIOWrapper(reader, encoding='utf-8')
+                games_list = []
+                counter = 0
+                while True:
+                    res =parse_game(stream)
+                    if res is not None:
+                        games_list.append(res)
+                        counter += 1
+                        if counter % BATCH_SIZE == 0:
+                            #print(games_list)
+                            print(f"Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}")
+                            save_to_parquet(games_list, TMP_DIR)
+                            games_list = []
+                    if res is None:
+                        break
+
+
+            if games_list:
+                save_to_parquet(games_list, TMP_DIR)
+            
+            moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR)
+            checkpoint_df = pd.DataFrame({'year': [year], 'month': [month]})
+            checkpoint_df.to_csv(
+                LICHESS_HISTORY_FILE, 
+                mode='a', 
+                index=False,
+                header=False 
+            )
+            os.remove(TMP_FILE)
 
 os.makedirs(LICHESS_HISTORY_FILE.parent, exist_ok=True)
 if not LICHESS_HISTORY_FILE.exists():
@@ -150,10 +160,14 @@ if not LICHESS_HISTORY_FILE.exists():
     df.to_csv(LICHESS_HISTORY_FILE, index=False)
 else:
     df = pd.read_csv(LICHESS_HISTORY_FILE)
-    df = df.sort_values(by=['year', 'month'], ascending=[False, False])
-    latest_row = df.iloc[0]
-    year = latest_row['year']
-    month = latest_row['month']
+    if df.empty:
+        year = 2020
+        month = 12
+    else:
+        df = df.sort_values(by=['year', 'month'], ascending=[False, False])
+        latest_row = df.iloc[0]
+        year = latest_row['year']
+        month = latest_row['month']
 
 process_from_file_id(year, month)
 
