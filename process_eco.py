@@ -1,7 +1,8 @@
 import pandas as pd
 from pathlib import Path
 import os
-BASE_DIR = Path(__file__).resolve().parent
+%pip install -U fsspec huggingface_hub
+BASE_DIR = Path(os.getcwd())
 ECO_DIR = BASE_DIR / "data_warehouse" / "eco"
 ECO_FILE = ECO_DIR / "chess_openings.parquet"
 if not ECO_FILE.exists():

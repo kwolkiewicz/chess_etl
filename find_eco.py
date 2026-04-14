@@ -1,8 +1,9 @@
 import gc
 import pandas as pd
 from pathlib import Path
+import os
 import re
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(os.getcwd())
 ECO_PATH = BASE_DIR / "data_warehouse" /"eco" / "chess_openings.parquet"
 df_eco_global = pd.read_parquet(ECO_PATH)
 ECO_DICT = dict(zip(df_eco_global['pgn_clean'], df_eco_global['opening_id']))
