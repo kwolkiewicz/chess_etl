@@ -27,4 +27,4 @@ jobs:
           echo "Wysyłam plik do: $TARGET_PATH"
           databricks workspace mkdirs "$(dirname "$TARGET_PATH")"
           # Używamy CLI - on sam dzieli plik na kawałki, więc 1MB nas nie obchodzi
-          databricks workspace import "temp_file.bin" "$TARGET_PATH" --format BINARY --overwrite
+          databricks workspace import "$TARGET_PATH" --file "temp_file.bin" --format RAW --overwrite
