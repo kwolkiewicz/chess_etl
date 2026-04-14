@@ -29,7 +29,7 @@ jobs:
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
         run: |
           curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
-          TARGET_PATH="${{ github.event.client_payload.databricks_path }}"
+          RAW_PATH="${{ github.event.client_payload.databricks_path }}"
+          TARGET_PATH="dbfs:${RAW_PATH}"
           echo "Wysyłam plik do: $TARGET_PATH"
-          databricks workspace mkdirs "$(dirname "$TARGET_PATH")"
           databricks fs cp "temp_file.bin" "$TARGET_PATH" --overwrite
