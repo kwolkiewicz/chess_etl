@@ -1,0 +1,35 @@
+name: File Importer to Databrics
+on:
+  repository_dispatch:
+    types: [universal_import]
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download File
+        run: |
+          # Pobieramy dane z payloadu
+          URL="${{ github.event.client_payload.download_url }}"
+          
+          echo "Pobieram z: $URL"
+          
+          # Pobieramy plik i zapisujemy go pod stałą nazwą tymczasową
+          curl -L -H "User-Agent: Mozilla/5.0" "$URL" -o "temp_file.bin"
+
+      - name: Upload to Databricks
+        run: |
+          # Kodowanie do Base64
+          FILE_CONTENT=$(base64 -w 0 "temp_file.bin")
+          
+          # Pobieramy ścieżkę docelową z payloadu
+          TARGET_PATH="${{ github.event.client_payload.databricks_path }}"
+
+          curl -X POST "${{ secrets.DATABRICKS_HOST }}/api/2.0/dbfs/put" \
+            -H "Authorization: Bearer ${{ secrets.DATABRICKS_TOKEN }}" \
+            -H "Content-Type: application/json" \
+            -d "{
+              \"path\": \"$TARGET_PATH\",
+              \"contents\": \"$FILE_CONTENT\",
+              \"overwrite\": true
+            }"
