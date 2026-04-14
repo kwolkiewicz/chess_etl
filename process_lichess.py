@@ -10,19 +10,20 @@ import zstandard as zstd
 import typing
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
-     #'White', 'Black',
+     #'White', 'Black', 
     'Result', 
     #'UTCDate', 'UTCTime', 
     'WhiteElo', 'BlackElo', #'WhiteRatingDiff', 
     #'BlackRatingDiff',
     #'ECO', 'Opening',
-    #'TimeControl', 
-    #'Termination', 'time_class',
+    'TimeControl', 
+    'Termination'
+    #, 'time_class',
     'Moves'
-    ,'BlackTitle', 'WhiteTitle',
+    ,'BlackTitle', 'WhiteTitle' ,
     # 'Variation'
-    'WhiteFideId', 
-    'BlackFideId',
+    #'WhiteFideId', 
+    #'BlackFideId',
     #'EventDate'
     #, 'EventType'
     # 'WhiteTeam', 'BlackTeam',
