@@ -18,16 +18,16 @@ jobs:
           curl -L -H "User-Agent: Mozilla/5.0" "$URL" -o "temp_file.bin"
 
       - name: Upload to Databricks
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
         run: |
-          # Kodowanie do Base64
-          FILE_CONTENT=$(base64 -w 0 "temp_file.bin")
-          
-          # Pobieramy ścieżkę docelową z payloadu
+          curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
           TARGET_PATH="${{ github.event.client_payload.databricks_path }}"
-
-          curl -X POST "${{ secrets.DATABRICKS_HOST }}/api/2.0/dbfs/put" \
-            -H "Authorization: Bearer ${{ secrets.DATABRICKS_TOKEN }}" \
-            -H "Content-Type: application/json" \
+          echo "Wysyłam plik do: $TARGET_PATH"
+          
+          # Używamy CLI - on sam dzieli plik na kawałki, więc 1MB nas nie obchodzi
+          databricks fs cp "temp_file.zip" "dbfs:$TARGET_PATH" --overwrite
             -d "{
               \"path\": \"$TARGET_PATH\",
               \"contents\": \"$FILE_CONTENT\",
