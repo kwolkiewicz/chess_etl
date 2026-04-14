@@ -27,4 +27,4 @@ jobs:
           echo "Wysyłam plik do: $TARGET_PATH"
           
           # Używamy CLI - on sam dzieli plik na kawałki, więc 1MB nas nie obchodzi
-          databricks fs cp "temp_file.zip" "dbfs:$TARGET_PATH" --overwrite
+          databricks fs cp "temp_file.bin" "dbfs:$TARGET_PATH" --overwrite
