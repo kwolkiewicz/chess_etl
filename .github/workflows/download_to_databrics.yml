@@ -16,32 +16,7 @@ jobs:
           
           # Pobieramy plik i zapisujemy go pod stałą nazwą tymczasową
           curl -L -H "User-Agent: Mozilla/5.0" "$URL" -o "temp_file.bin"
-      - name: 🛡️ DEBUG - Weryfikacja Sekretów
-        env:
-          CHECK_HOST: ${{ secrets.DATABRICKS_HOST }}
-          CHECK_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
-        run: |
-          echo "=== RAPORT POŁĄCZENIA ==="
-          
-          if [ -z "$CHECK_HOST" ]; then
-            echo "❌ BŁĄD: DATABRICKS_HOST jest całkowicie PUSTY."
-          else
-            echo "✅ DATABRICKS_HOST: OK (Znaleziono ${#CHECK_HOST} znaków)"
-          fi
-          
-          if [ -z "$CHECK_TOKEN" ]; then
-            echo "❌ BŁĄD: DATABRICKS_TOKEN jest całkowicie PUSTY."
-          else
-            echo "✅ DATABRICKS_TOKEN: OK (Znaleziono ${#CHECK_TOKEN} znaków)"
-          fi
-          
-          echo "========================="
-          
-          # Jeśli któryś jest pusty, przerwij workflow od razu z jasnym komunikatem
-          if [ -z "$CHECK_HOST" ] || [ -z "$CHECK_TOKEN" ]; then
-            echo "Zatrzymuję proces: Brakuje kluczy w Settings -> Secrets!"
-            exit 1
-          fi
+     
       - name: Upload to Databricks
         env:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_URL }}
