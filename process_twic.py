@@ -5,7 +5,12 @@ import pandas as pd
 from pathlib import Path
 import requests
 import os
+import time
 from find_eco import find_eco
+from dotenv import load_dotenv
+import requests, json
+load_dotenv()
+token = os.getenv("GITHUB_TOKEN")
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
      #'White', 'Black',
@@ -28,10 +33,12 @@ ALL_COLUMNS = [
     #,'Source',
     'ECO_ID'  
 ]
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(os.getcwd())
 TWIC_HISTORY_FILE = BASE_DIR / "metadata" / "processed_twic.csv"
-FINAL_DIR = BASE_DIR / "data_warehouse" / "twic"
-TMP_DIR = BASE_DIR / "data_warehouse" /'tmp'/ "twic"
+FINAL_DIR = f"/Volumes/workspace/default/data_warehouse/twic"
+
+REMOTE_PATH = f"dbfs:/Volumes/workspace/default/tmp/tmp_file"
+LOCAL_PATH = f"/Volumes/workspace/default/tmp/tmp_file"
 
 def parse_game(stream): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
@@ -62,58 +69,82 @@ def parse_game(stream):
         result['ECO_ID'] = find_eco(game)
         return result
     return None
+
+def trigger_github(url):
+    github_download_url = "https://api.github.com/repos/toniejatoty/chess_etl/dispatches"
+    github_action_status = "https://api.github.com/repos/toniejatoty/chess_etl/actions/runs"
+    payload = {
+        "event_type": "universal_import",
+        "client_payload": {
+            "download_url": f"{url}",
+            "databricks_path": f"{REMOTE_PATH}"
+        }
+    }
+    header = {"Authorization": f"Bearer {token}"}
+    response = requests.post(github_download_url, headers=header, data=json.dumps(payload))
+    response.raise_for_status()
+    time.sleep(10)
+    while True:
+        resp = requests.get(github_action_status, headers=header)
+        resp.raise_for_status()
+        latest_run = resp.json()['workflow_runs'][0]
+        status = latest_run['status']
+        
+        if status == 'completed':
+            conclusion = latest_run['conclusion']
+            if conclusion == 'success':
+                break
+            else:
+                raise Exception('Github action failed')    
+        time.sleep(10)
+
 def process_from_file_id(file_name):
     while True:
         file_name+=1 
         url = f'https://theweekinchess.com/zips/twic{file_name}g.zip'
-        os.makedirs(TMP_DIR, exist_ok=True)
-        zip_path = TMP_DIR / f'twic{file_name}g.zip'
-        headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
-        }
-        response = requests.get(url, headers=headers, timeout=15)
-        
-        if response.status_code == 200:
-            games_list = []
-            with open(zip_path, 'wb') as f:
-                f.write(response.content)
-            with zipfile.ZipFile(zip_path,'r') as z:
-                for file in z.namelist():
-                    with z.open(file) as f:
-                        stream = io.TextIOWrapper(f, encoding='latin-1')
-                        while True:
-                            res = parse_game(stream)
-                            if res is not None:
-                                games_list.append(res)
-                            if res is None:
-                                break
-            if games_list:
-                df_games = pd.DataFrame(games_list)
-                df_games = df_games.rename(columns={'WhiteFideId': 'White', 'BlackFideId': 'Black'})
-                df_games['year'] = df_games['Date'].str[:4].astype(int)
-                df_games['month'] = df_games['Date'].str[5:7].astype(int)
-                df_games['day'] = df_games['Date'].str[8:10].astype(int)
-                df_games.to_parquet(
-                FINAL_DIR,
-                engine='pyarrow',
-                index=False,
-                partition_cols=['year', 'month', 'day']
-                )
-                
-                
-                checkpoint_df = pd.DataFrame({'file_name': [file_name]})
-                checkpoint_df.to_csv(
-                    TWIC_HISTORY_FILE, 
-                    mode='a', 
-                    index=False,
-                    header=False 
-                )
-            os.remove(zip_path)
-        else:
+        try:
+            trigger_github(url)
+        except:
             print(f"File twic{file_name}g.zip not found. Stopping.")
+            return
+        while not os.path.exists(LOCAL_PATH):
+            parent_dir = os.path.dirname(LOCAL_PATH)
+            if os.path.exists(parent_dir):
+                os.listdir(parent_dir) # To jest magiczna linijka "odświeżająca"
+            time.sleep(10)
+        games_list = []
+        with zipfile.ZipFile(LOCAL_PATH,'r') as z:
+            for file in z.namelist():
+                with z.open(file) as f:
+                    stream = io.TextIOWrapper(f, encoding='latin-1')
+                    while True:
+                        res = parse_game(stream)
+                        if res is not None:
+                            games_list.append(res)
+                        if res is None:
+                            break                 
+        if games_list:
+            df_games = pd.DataFrame(games_list)
+            df_games = df_games.rename(columns={'WhiteFideId': 'White', 'BlackFideId': 'Black'})
+            df_games['year'] = df_games['Date'].str[:4].astype(int)
+            df_games['month'] = df_games['Date'].str[5:7].astype(int)
+            df_games['day'] = df_games['Date'].str[8:10].astype(int)
+            df_games.to_parquet(
+            FINAL_DIR,
+            engine='pyarrow',
+            index=False,
+            partition_cols=['year', 'month', 'day']
+            )
             
-            return 
+            
+            checkpoint_df = pd.DataFrame({'file_name': [file_name]})
+            checkpoint_df.to_csv(
+                TWIC_HISTORY_FILE, 
+                mode='a', 
+                index=False,
+                header=False 
+            )
+        os.remove(LOCAL_PATH)
 
 
 os.makedirs(TWIC_HISTORY_FILE.parent, exist_ok=True)
@@ -121,6 +152,7 @@ if not TWIC_HISTORY_FILE.exists():
     #file_name = 1528
     file_name = 1635
     df = pd.DataFrame(columns=['file_name'])
+    df.to_csv(TWIC_HISTORY_FILE, index=False)
 else:
     df = pd.read_csv(TWIC_HISTORY_FILE)
     df = df.sort_values(by=['file_name'], ascending=[False])
