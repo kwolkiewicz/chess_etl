@@ -209,3 +209,4 @@ data/*
 data_warehouse/*
 metadata/*
 powerbi/*
+.databricks/

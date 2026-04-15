@@ -1,0 +1,19 @@
+# This is a Databricks asset bundle definition for vscode.
+# The Databricks extension requires databricks.yml configuration file.
+# See https://docs.databricks.com/dev-tools/bundles/index.html for documentation.
+
+bundle:
+  name: vscode
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://dbc-85c29cfe-6800.cloud.databricks.com
+      root_path: /Users/konrad.wolkiewicz@o2.pl/chess_etl
+
+  ## Optionally, there could be 'staging' or 'prod' targets here.
+  #
+  # prod:
+  #   workspace:
+  #     host: https://dbc-85c29cfe-6800.cloud.databricks.com
