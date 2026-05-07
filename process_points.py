@@ -5,18 +5,16 @@ import requests
 import zipfile
 from pathlib import Path
 import shutil
+from download_file_using_github_action import trigger_github
+import time
 months = ['jan','feb','mar','apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
-BASE_DIR = Path(__file__).resolve().parent
-PLAYER_PATH = BASE_DIR / 'data_warehouse' / 'players' / 'players_master.parquet'
-POINTS_TMP = BASE_DIR / "data_warehouse" /'tmp'/ "points"
-POINTS_FINAL = BASE_DIR / "data_warehouse" / "points"
-TWIC_HISTORY_FILE = BASE_DIR / "metadata" / "processed_points.csv"
 tempos = ["rapid", "blitz", "standard"]
 VOLUME_PATH = Path("/Volumes/workspace/default/data_warehouse")
 PLAYER_PATH = VOLUME_PATH / 'players' / 'players_master.parquet'
 POINTS_TMP = VOLUME_PATH / 'tmp' / 'points'
 POINTS_FINAL = VOLUME_PATH / 'points'
 TWIC_HISTORY_FILE = VOLUME_PATH / "metadata" / "processed_points.csv"
+LOCAL_PATH = f"/Volumes/workspace/default/tmp/tmp_file"
 def moves_files_from_tmp_to_final(src, dst):
     src = Path(src)
     dst = Path(dst)
@@ -59,16 +57,16 @@ def download_twic_points(month,year):
         for tempo in tempos:            
             month_name = months[month-1]
             url = f'https://ratings.fide.com/download/{tempo}_{month_name}{str(year)[2:]}frl.zip'
-            filename = f"{tempo}_{month_name}{year}frl.zip"
-            path = POINTS_TMP / filename
-            response = requests.get(url)
-            os.makedirs(POINTS_TMP, exist_ok=True)
-            if response.status_code == 200:
-                with open(path, 'wb') as f:
-                    f.write(response.content)
+            try:
+                trigger_github(url)
+                while not os.path.exists(LOCAL_PATH):
+                    parent_dir = os.path.dirname(LOCAL_PATH)
+                    if os.path.exists(parent_dir):
+                        os.listdir(parent_dir) 
+                        time.sleep(10)        
 
                 col_name = f"{month_name.upper()}{str(year)[2:]}"
-                with zipfile.ZipFile(path,'r') as z:
+                with zipfile.ZipFile(LOCAL_PATH,'r') as z:
                     with z.open(z.namelist()[0]) as f:
                         df_fide = pd.read_fwf(f)
                         update_master_player_database(df_fide)
@@ -78,9 +76,9 @@ def download_twic_points(month,year):
                         'year':year,
                         'month': month,
                         'Tempo': tempo})], ignore_index=True)
-                os.remove(path)
+                os.remove(LOCAL_PATH)
             
-            else: 
+            except: 
                 os.makedirs(POINTS_TMP, exist_ok=True)
                 if points_df_twic.empty:
                     return
