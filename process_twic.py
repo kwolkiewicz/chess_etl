@@ -3,14 +3,10 @@ import zipfile
 import io
 import pandas as pd
 from pathlib import Path
-import requests
 import os
 import time
 from find_eco import find_eco
-from dotenv import load_dotenv
-import requests, json
-load_dotenv()
-token = os.getenv("GITHUB_TOKEN")
+from download_file_using_github_action import trigger_github
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
      #'White', 'Black',
@@ -37,7 +33,6 @@ BASE_DIR = Path(os.getcwd())
 TWIC_HISTORY_FILE = BASE_DIR / "metadata" / "processed_twic.csv"
 FINAL_DIR = f"/Volumes/workspace/default/data_warehouse/twic"
 
-REMOTE_PATH = f"dbfs:/Volumes/workspace/default/tmp/tmp_file"
 LOCAL_PATH = f"/Volumes/workspace/default/tmp/tmp_file"
 
 def parse_game(stream): 
@@ -70,33 +65,7 @@ def parse_game(stream):
         return result
     return None
 
-def trigger_github(url):
-    github_download_url = "https://api.github.com/repos/toniejatoty/chess_etl/dispatches"
-    github_action_status = "https://api.github.com/repos/toniejatoty/chess_etl/actions/runs"
-    payload = {
-        "event_type": "universal_import",
-        "client_payload": {
-            "download_url": f"{url}",
-            "databricks_path": f"{REMOTE_PATH}"
-        }
-    }
-    header = {"Authorization": f"Bearer {token}"}
-    response = requests.post(github_download_url, headers=header, data=json.dumps(payload))
-    response.raise_for_status()
-    time.sleep(10)
-    while True:
-        resp = requests.get(github_action_status, headers=header)
-        resp.raise_for_status()
-        latest_run = resp.json()['workflow_runs'][0]
-        status = latest_run['status']
-        
-        if status == 'completed':
-            conclusion = latest_run['conclusion']
-            if conclusion == 'success':
-                break
-            else:
-                raise Exception('Github action failed')    
-        time.sleep(10)
+
 
 def process_from_file_id(file_name):
     while True:
@@ -110,7 +79,7 @@ def process_from_file_id(file_name):
         while not os.path.exists(LOCAL_PATH):
             parent_dir = os.path.dirname(LOCAL_PATH)
             if os.path.exists(parent_dir):
-                os.listdir(parent_dir) # To jest magiczna linijka "odświeżająca"
+                os.listdir(parent_dir) 
             time.sleep(10)
         games_list = []
         with zipfile.ZipFile(LOCAL_PATH,'r') as z:
