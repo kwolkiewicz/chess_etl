@@ -29,11 +29,12 @@ ALL_COLUMNS = [
     #,'Source',
     'ECO_ID'  
 ]
-BASE_DIR = Path(os.getcwd())
-TWIC_HISTORY_FILE = BASE_DIR / "metadata" / "processed_twic.csv"
-FINAL_DIR = f"/Volumes/workspace/default/data_warehouse/twic"
+WORKSPACE_PATH = Path("/Volumes/workspace/default")
+TWIC_HISTORY_FILE = WORKSPACE_PATH / "metadata" / "processed_twic.csv"
 
-LOCAL_PATH = f"/Volumes/workspace/default/tmp/tmp_file"
+FINAL_DIR = WORKSPACE_PATH / "data_warehouse" / "twic"
+
+LOCAL_PATH = WORKSPACE_PATH / "tmp" / "tmp_file"
 
 def parse_game(stream): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}

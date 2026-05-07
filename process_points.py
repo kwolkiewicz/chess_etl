@@ -1,7 +1,6 @@
 import os
 from pathlib import Path
 import pandas as pd
-import requests
 import zipfile
 from pathlib import Path
 import shutil
@@ -9,12 +8,13 @@ from download_file_using_github_action import trigger_github
 import time
 months = ['jan','feb','mar','apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 tempos = ["rapid", "blitz", "standard"]
-VOLUME_PATH = Path("/Volumes/workspace/default/data_warehouse")
+WORKSPACE_PATH = Path("/Volumes/workspace/default")
+VOLUME_PATH = WORKSPACE_PATH / "data_warehouse"
 PLAYER_PATH = VOLUME_PATH / 'players' / 'players_master.parquet'
 POINTS_TMP = VOLUME_PATH / 'tmp' / 'points'
 POINTS_FINAL = VOLUME_PATH / 'points'
-TWIC_HISTORY_FILE = VOLUME_PATH / "metadata" / "processed_points.csv"
-LOCAL_PATH = f"/Volumes/workspace/default/tmp/tmp_file"
+TWIC_HISTORY_FILE = WORKSPACE_PATH / "metadata" / "processed_points.csv"
+LOCAL_PATH = WORKSPACE_PATH / "tmp" / "tmp_file"
 def moves_files_from_tmp_to_final(src, dst):
     src = Path(src)
     dst = Path(dst)
