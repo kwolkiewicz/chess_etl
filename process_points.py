@@ -12,6 +12,11 @@ POINTS_TMP = BASE_DIR / "data_warehouse" /'tmp'/ "points"
 POINTS_FINAL = BASE_DIR / "data_warehouse" / "points"
 TWIC_HISTORY_FILE = BASE_DIR / "metadata" / "processed_points.csv"
 tempos = ["rapid", "blitz", "standard"]
+VOLUME_PATH = Path("/Volumes/workspace/default/data_warehouse")
+PLAYER_PATH = VOLUME_PATH / 'players' / 'players_master.parquet'
+POINTS_TMP = VOLUME_PATH / 'tmp' / 'points'
+POINTS_FINAL = VOLUME_PATH / 'points'
+TWIC_HISTORY_FILE = VOLUME_PATH / "metadata" / "processed_points.csv"
 def moves_files_from_tmp_to_final(src, dst):
     src = Path(src)
     dst = Path(dst)

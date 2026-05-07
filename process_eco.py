@@ -1,4 +1,4 @@
-%pip install -r /Workspace/Users/konrad.wolkiewicz@o2.pl/chess_etl/files/chess_etl/requirements.txt
+%pip install -r /Workspace/Users/konrad.wolkiewicz@o2.pl/inzynierka/chess_etl/requirements.txt
 import pandas as pd
 from pathlib import Path
 import os
