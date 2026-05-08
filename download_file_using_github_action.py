@@ -8,11 +8,13 @@ REMOTE_PATH = f"dbfs:/Volumes/workspace/default/tmp/tmp_file"
 def trigger_github(url):
     github_download_url = "https://api.github.com/repos/toniejatoty/chess_etl/dispatches"
     github_action_status = "https://api.github.com/repos/toniejatoty/chess_etl/actions/runs"
+    proxy_url="socks5h://164.92.179.1:1083"
     payload = {
         "event_type": "universal_import",
         "client_payload": {
             "download_url": f"{url}",
-            "databricks_path": f"{REMOTE_PATH}"
+            "databricks_path": f"{REMOTE_PATH}",
+            "proxy": f"{proxy_url}"
         }
     }
     header = {"Authorization": f"Bearer {token}"}

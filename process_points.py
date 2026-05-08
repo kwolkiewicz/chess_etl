@@ -38,7 +38,6 @@ def update_master_player_database(new_month_df):
         combined = pd.concat([old_master, new_players], ignore_index=True)
         final_master = combined.drop_duplicates(subset=['fide_id'], keep='last')
         
-        
     else:
         final_master = new_players
 
@@ -123,7 +122,7 @@ def download_twic_points(month,year):
         points_df_twic = points_df_twic.astype({'fide_id': int, 'Rating': int, 'year': int, 'month': int, 'Tempo': 'category'})
 os.makedirs(TWIC_HISTORY_FILE.parent, exist_ok=True)
 
-if not TWIC_HISTORY_FILE.exists():
+if not TWIC_HISTORY_FILE.exists() or pd.read_csv(TWIC_HISTORY_FILE).shape[0] <=1:
     latest_year = 2024
     latest_month = 3
     df = pd.DataFrame(columns=['tempo', 'year', 'month'])
