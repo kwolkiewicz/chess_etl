@@ -94,11 +94,11 @@ def download_twic_points(month,year):
                 moves_files_from_tmp_to_final(POINTS_TMP, POINTS_FINAL)
                 for tempo in tempos:
                     checkpoint_df = pd.DataFrame({'tempo': [tempo], 'year': [year], 'month': [month]})
-                    checkpoint_df.to_csv(
+                    tmp_twic_history_file = pd.read_csv(TWIC_HISTORY_FILE)
+                    tmp_twic_history_file = pd.concat([tmp_twic_history_file, checkpoint_df], ignore_index=True)
+                    tmp_twic_history_file.to_csv(
                         TWIC_HISTORY_FILE, 
-                        mode='a', 
-                        index=False,
-                        header=False 
+                        index=False, 
                     )
                 return
 
@@ -113,11 +113,12 @@ def download_twic_points(month,year):
         
         for tempo in tempos:
             checkpoint_df = pd.DataFrame({'tempo': [tempo], 'year': [year], 'month': [month]})
-            checkpoint_df.to_csv(
-            TWIC_HISTORY_FILE, 
-            mode='a', 
-            index=False,
-            header=False )
+            tmp_twic_history_file = pd.read_csv(TWIC_HISTORY_FILE)
+            tmp_twic_history_file = pd.concat([tmp_twic_history_file, checkpoint_df], ignore_index=True)
+            tmp_twic_history_file.to_csv(
+                TWIC_HISTORY_FILE, 
+                index=False,
+            )
         points_df_twic=pd.DataFrame(columns = ['fide_id', 'Rating', 'year','month', 'Tempo'])
         points_df_twic = points_df_twic.astype({'fide_id': int, 'Rating': int, 'year': int, 'month': int, 'Tempo': 'category'})
 os.makedirs(TWIC_HISTORY_FILE.parent, exist_ok=True)
