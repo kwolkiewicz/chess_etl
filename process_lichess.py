@@ -31,10 +31,11 @@ ALL_COLUMNS = [
     #,'Source',
     'ECO_ID'  
 ]
-BASE_DIR = Path(__file__).resolve().parent
-LICHESS_HISTORY_FILE = BASE_DIR / "metadata" / "processed_lichess.csv"
-TMP_DIR = Path(r"E:\tmp") #BASE_DIR / "tmp"
-FINAL_DIR = Path(r"E:\Nowy folder") #BASE_DIR / "data_warehouse" / "lichess"
+WORKSPACE_PATH = Path("/Volumes/workspace/default")
+
+LICHESS_HISTORY_FILE = WORKSPACE_PATH / "metadata" / "processed_lichess.csv"
+TMP_DIR = WORKSPACE_PATH / "tmp"
+FINAL_DIR = WORKSPACE_PATH / "data_warehouse" / "lichess"
 TMP_FILE = TMP_DIR / "lichess_temp.pgn.zst"
 BATCH_SIZE = 100000
 def parse_game(stream): 
@@ -106,18 +107,12 @@ def process_from_file_id(year, month):
         else:            
             month_str = str(month)
         url = f"https://database.lichess.org/standard/lichess_db_standard_rated_{year}-{month_str}.pgn.zst"
-        os.makedirs(FINAL_DIR, exist_ok=True)
-        with requests.get(url, stream=True, timeout=30) as r:
-            if r.status_code == 200:
-                with open(TMP_FILE, 'wb') as f:
-                    downloaded = 0
-                    for chunk in r.iter_content(chunk_size=8192 * 1024):
-                        f.write(chunk)
-                        downloaded += len(chunk)
-                        print(f"Downloaded: {downloaded / (1024**3):.2f} GB", end='\r')
-            else:
-                print(f"File lichess_db_standard_rated_{year}-{month_str}.pgn.zst not found. Stopping.")             
-                return 
+       os.makedirs(FINAL_DIR, exist_ok=True)
+        try:
+            trigger_github(url, use_proxy = False, stream_download=False)
+        except:
+            print(f"File lichess_db_standard_rated_{year}-{month_str}.pgn.zst not found. Stopping.")             
+            return 
 
         with open(TMP_FILE, 'rb') as f:
 
@@ -145,11 +140,11 @@ def process_from_file_id(year, month):
             
             moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR)
             checkpoint_df = pd.DataFrame({'year': [year], 'month': [month]})
+            stash_lichess_history_file = pd.read_csv(LICHESS_HISTORY_FILE)
+            checkpoint_df = pd.concat([stash_lichess_history_file,checkpoint_df], ignore_index = True)
             checkpoint_df.to_csv(
                 LICHESS_HISTORY_FILE, 
-                mode='a', 
                 index=False,
-                header=False 
             )
             os.remove(TMP_FILE)
 
