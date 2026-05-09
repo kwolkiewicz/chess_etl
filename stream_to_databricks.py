@@ -1,15 +1,17 @@
 import base64
 import requests
 import os
+from databricks.sdk import WorkspaceClient
 def main():
     url = os.getenv("DOWNLOAD_URL")
     target_path = os.getenv("DATABRICKS_PATH")
     token = os.getenv("DATABRICKS_TOKEN")
     headers = {"Authorization": f"Bearer {token}"}
     host = os.getenv("DATABRICKS_HOST")
+    temp_path = "/FileStore/lichess_import_temp.zst"
 
     create_url = f"{host}/api/2.0/dbfs/create"
-    r_create = requests.post(create_url, headers=headers, json={"path": target_path, "overwrite": True})
+    r_create = requests.post(create_url, headers=headers, json={"path": temp_path, "overwrite": True})
     if r_create.status_code != 200:
         print(f"Error with create request: {r_create.text}")
         return
@@ -39,6 +41,11 @@ def main():
         close_url = f"{host}/api/2.0/dbfs/close"
         requests.post(close_url, headers=headers, json={"handle": handle})
         print(f"Closed file handle. Total downloaded: {downloaded / (1024**3):.2f} GB")       
-        return 
+    w = WorkspaceClient(host=host, token=token)    
+    try:
+        w.dbfs.move(f"dbfs:{temp_path}", f"dbfs:{target_path}", overwrite=True)
+        print("Success! File moved to Volume.")
+    except Exception as e:
+        print(f"Failed to move file: {e}")
 if __name__ == "__main__":
     main()
