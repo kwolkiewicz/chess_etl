@@ -27,7 +27,7 @@ def main():
                 "task_key": "download_task",
                 "environment_key": "serverless_batch_env",
                 "spark_python_task": {
-                    "python_file": "/Workspace/Users/konrad.wolkiewicz@o2.pl/inzynierka/chess_etl/download_file.py",
+                    "python_file": "/Users/konrad.wolkiewicz@o2.pl/inzynierka/chess_etl/download_file.py",
                     "parameters": [download_url, db_path]
                 }
             }
