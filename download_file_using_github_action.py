@@ -12,7 +12,7 @@ def trigger_github(url, use_proxy = True, stream_download=False):
     #https://dashboard.webshare.io/13338993/proxy/list?authenticationMethod=%22username_password%22&connectionMethod=%22direct%22&proxyControl=%220%22&rowsPerPage=10&page=0&order=%22asc%22&orderBy=null&searchValue=%22%22&removeType=%22refresh_all%22
     proxy_url=os.getenv('PROXY_URL') if use_proxy else ''
     
-    event_type = "universal_import" if not stream_dowload else "stream_import"
+    event_type = "universal_import" if not stream_download else "stream_import"
     payload = {
         "event_type": event_type,
         "client_payload": {
