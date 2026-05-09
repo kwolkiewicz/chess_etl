@@ -110,7 +110,7 @@ def process_from_file_id(year, month):
         url = f"https://database.lichess.org/standard/lichess_db_standard_rated_{year}-{month_str}.pgn.zst"
         os.makedirs(FINAL_DIR, exist_ok=True)
         try:
-            trigger_github(url, use_proxy = False, stream_download=False)
+            trigger_github(url, use_proxy = False, stream_download=True)
         except:
             print(f"File lichess_db_standard_rated_{year}-{month_str}.pgn.zst not found. Stopping.")             
             return 
