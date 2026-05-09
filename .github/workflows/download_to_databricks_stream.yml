@@ -7,27 +7,10 @@ jobs:
   stream:
     runs-on: ubuntu-latest
     steps:
-      - name: Debug Secret Structure
-        env:
-          HOST_TO_CHECK: ${{ secrets.DATABRICKS_HOST }}
-        run: |
-          if [ -z "$HOST_TO_CHECK" ]; then
-            echo "❌ BŁĄD: Secret DATABRICKS_HOST jest PUSTY!"
-          else
-            echo "✅ Secret jest ustawiony."
-            # Sprawdzamy długość (ale nie drukujemy wartości)
-            echo "Długość ciągu: ${#HOST_TO_CHECK} znaków"
-            # Sprawdzamy czy zaczyna się od https://
-            if [[ $HOST_TO_CHECK == https://* ]]; then
-              echo "✅ Protokół: OK (zaczyna się od https://)"
-            else
-              echo "❌ BŁĄD: Host NIE zaczyna się od https:// - popraw to w Secrets!"
-            fi
-          fi
       - name: Install and Stream to Databricks
         env:
           # Upewnij się, że w Secrets masz pełny URL z https://
-          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_URL }}
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
           DOWNLOAD_URL: "https://database.lichess.org/standard/wgsc2024.pgn.zst"
           TARGET_PATH: "dbfs:/Volumes/workspace/default/tmp/lichess_data.pgn.zst"
