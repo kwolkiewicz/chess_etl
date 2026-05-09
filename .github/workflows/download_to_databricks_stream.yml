@@ -7,6 +7,8 @@ jobs:
   stream:
     runs-on: ubuntu-latest
     steps:
+      - name: Fetch code
+        uses: actions/checkout@v4
       - name: Trigger Databricks file
         env:
           DOWNLOAD_URL: ${{ github.event.client_payload.download_url }}
