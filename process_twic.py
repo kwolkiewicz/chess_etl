@@ -108,17 +108,17 @@ def process_from_file_id(file_name):
             
             
             checkpoint_df = pd.DataFrame({'file_name': [file_name]})
+            stash_twic_history_file = pd.read_csv(TWIC_HISTORY_FILE)
+            checkpoint_df = pd.concat([stash_twic_history_file,checkpoint_df], ignore_index = True)
             checkpoint_df.to_csv(
                 TWIC_HISTORY_FILE, 
-                mode='a', 
                 index=False,
-                header=False 
             )
         os.remove(LOCAL_PATH)
 
 
 os.makedirs(TWIC_HISTORY_FILE.parent, exist_ok=True)
-if not TWIC_HISTORY_FILE.exists():
+if not TWIC_HISTORY_FILE.exists() or pd.read_csv(TWIC_HISTORY_FILE).shape[0]<=1:
     #file_name = 1528
     file_name = 1635
     df = pd.DataFrame(columns=['file_name'])
