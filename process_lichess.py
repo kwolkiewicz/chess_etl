@@ -150,7 +150,7 @@ def process_from_file_id(year, month):
             os.remove(TMP_FILE)
 
 os.makedirs(LICHESS_HISTORY_FILE.parent, exist_ok=True)
-if not LICHESS_HISTORY_FILE.exists():
+if not LICHESS_HISTORY_FILE.exists() or pd.read_csv(LICHESS_HISTORY_FILE).shape[0]<=1:
     year = 2020
     month = 12
     df = pd.DataFrame(columns=['year', 'month'])
