@@ -7,16 +7,29 @@ jobs:
   stream:
     runs-on: ubuntu-latest
     steps:
-      - name: Fetch code 
-        uses: actions/checkout@v4
-
-      - name: Install dependencies
-        run: pip install requests databricks-sdk
-
-      - name: Run Python Streamer
+      - name: Trigger Databricks file
         env:
           DOWNLOAD_URL: ${{ github.event.client_payload.download_url }}
           DATABRICKS_PATH: ${{ github.event.client_payload.databricks_path }}
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_URL }}
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
-        run: python stream_to_databricks.py
+        run: |
+          curl -X POST "$DATABRICKS_HOST/api/2.1/jobs/runs/submit" \
+          -H "Authorization: Bearer $DATABRICKS_TOKEN" \
+          -H "Content-Type: application/json" \
+          -d '{
+            "run_name": "GHA_Direct_Pull",
+            "tasks": [
+              {
+                "task_key": "download_task",
+                "existing_cluster_id": "7474659255348433",
+                "spark_python_task": {
+                  "python_file": "/Workspace/Users/konrad.wolkiewicz@o2.pl/inzynierka/chess_etl/download_file",
+                  "base_parameters": {
+                    "'"$DOWNLOAD_URL"'",
+                    "'"$DATABRICKS_PATH"'"
+                  }
+                }
+              }
+            ]
+          }'
