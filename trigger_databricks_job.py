@@ -1,6 +1,7 @@
 import os
 import sys
 from databricks.sdk import WorkspaceClient
+from databricks.sdk.service import jobs
 
 def main():
     host = os.getenv("DATABRICKS_HOST")
@@ -10,32 +11,29 @@ def main():
 
     print("Zlecam zadanie do Databricks...")
 
-    # Definicja zadania jako słownik - najbezpieczniejsza opcja w SDK
-    request = {
-        "run_name": "GHA_Direct_Pull",
-        "tasks": [
-            {
-                "task_key": "download_task",
-                "new_cluster": {
-                    "spark_version": "14.3.x-scala2.12",
-                    "node_type_id": "Standard_DS3_v2",
-                    "num_workers": 0,
-                    "custom_tags": {"ResourceClass": "SingleNode"}
-                },
-                "spark_python_task": {
-                    "python_file": "/Workspace/Users/konrad.wolkiewicz@o2.pl/inzynierka/chess_etl/download_file.py",
-                    "parameters": [
-                        os.getenv("DOWNLOAD_URL"),
-                        os.getenv("DATABRICKS_PATH")
-                    ]
-                }
-            }
-        ]
-    }
-
     try:
-        # Przekazujemy rozpakowany słownik do metody submit
-        run_now = w.jobs.submit(**request).bind(w)
+        # Używamy jawnie obiektów klas z modułu jobs, aby uniknąć błędu 'as_dict'
+        run_now = w.jobs.submit(
+            run_name="GHA_Direct_Pull",
+            tasks=[
+                jobs.SubmitTask(
+                    task_key="download_task",
+                    new_cluster=jobs.BaseClusterInfo(
+                        spark_version="14.3.x-scala2.12",
+                        node_type_id="Standard_DS3_v2", # Jeśli jesteś na Azure
+                        num_workers=0,
+                        custom_tags={"ResourceClass": "SingleNode"}
+                    ),
+                    spark_python_task=jobs.SparkPythonTask(
+                        python_file="/Workspace/Users/konrad.wolkiewicz@o2.pl/inzynierka/chess_etl/download_file.py",
+                        parameters=[
+                            os.getenv("DOWNLOAD_URL"),
+                            os.getenv("DATABRICKS_PATH")
+                        ]
+                    )
+                )
+            ]
+        ).bind(w)
 
         print(f"Sukces! Zadanie wystartowało pomyślnie.")
         print(f"ID uruchomienia: {run_now.run_id}")
