@@ -11,17 +11,17 @@ def main():
     run_now = w.jobs.submit(
         run_name="GHA_Direct_Pull",
         tasks=[
-            {
-            "task_key":"download_task",
-            "environment_key":"Default",
-            "spark_python_task":{
-                "python_file":"/Workspace/Users/konrad.wolkiewicz@o2.pl/inzynierka/chess_etl/download_file.py",
-                "parameters":[
-                    os.getenv("DOWNLOAD_URL"),
-                    os.getenv("DATABRICKS_PATH")
-                ]
-            }
-        }]
+            jobs.SubmitTask(
+                    task_key="download_task",
+                    environment_key="Default",
+                    spark_python_task=jobs.SparkPythonTask(
+                        python_file="/Workspace/Users/konrad.wolkiewicz@o2.pl/inzynierka/chess_etl/download_file.py",
+                        parameters=[
+                            os.getenv("DOWNLOAD_URL"),
+                            os.getenv("DATABRICKS_PATH")
+                        ]
+                    )
+                )]
     )
 
 if __name__ == "__main__":
