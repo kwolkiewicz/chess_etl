@@ -7,15 +7,17 @@ jobs:
   stream:
     runs-on: ubuntu-latest
     steps:
-      - name: Setup Databricks CLI
-        uses: databricks/setup-cli@v1
-
-      - name: Stream data to Databricks
+      - name: Install and Stream to Databricks
         env:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
           DOWNLOAD_URL: "https://database.lichess.org/standard/wgsc2024.pgn.zst"
           TARGET_PATH: "dbfs:/Volumes/workspace/default/tmp/lichess_data.pgn.zst"
         run: |
-          echo "Rozpoczynam przesyłanie strumieniowe..."
-          curl -L "$DOWNLOAD_URL" | databricks fs cp - "$TARGET_PATH" --overwrite
+          echo "Instaluję Databricks CLI bezpośrednio..."
+          # Pobieramy oficjalny skrypt instalacyjny i go uruchamiamy
+          curl -fsSL https://raw.githubusercontent.com/databricks/setup-databricks/main/install.sh | sh
+          
+          echo "Rozpoczynam przesyłanie strumieniowe (Tryb Pancerny)..."
+          # Używamy pełnej ścieżki /usr/local/bin/databricks, żeby uniknąć błędu 'command not found'
+          curl -L --retry 5 "$DOWNLOAD_URL" | /usr/local/bin/databricks fs cp - "$TARGET_PATH" --overwrite
