@@ -17,9 +17,15 @@ jobs:
           echo "Instaluję Databricks CLI..."
           curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
           
-          echo "Rozpoczynam przesyłanie strumieniowe (Most Bezpośredni)..."
-          # Przekazujemy hosta i token bezpośrednio do komendy, by uniknąć błędów auth
-          curl -L --retry 5 "$DOWNLOAD_URL" | /usr/local/bin/databricks fs cp - "$TARGET_PATH" \
-            --host "$DATABRICKS_HOST" \
-            --token "$DATABRICKS_TOKEN" \
-            --overwrite
+          echo "Konfiguruję dostęp (Auth)..."
+          # Tworzymy plik konfiguracyjny, żeby CLI nie miało wątpliwości
+          echo "[DEFAULT]" > ~/.databrickscfg
+          echo "host = $DATABRICKS_HOST" >> ~/.databrickscfg
+          echo "token = $DATABRICKS_TOKEN" >> ~/.databrickscfg
+
+          echo "Sprawdzam połączenie..."
+          /usr/local/bin/databricks auth whoami
+          
+          echo "Rozpoczynam przesyłanie strumieniowe (Most Pancerny)..."
+          # Transfer strumieniowy - zero zapisu na dysku GHA, minimalny RAM
+          curl -L --retry 5 "$DOWNLOAD_URL" | /usr/local/bin/databricks fs cp - "$TARGET_PATH" --overwrite
