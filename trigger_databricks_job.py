@@ -9,16 +9,24 @@ def main():
     download_url = os.getenv("DOWNLOAD_URL")
     db_path = os.getenv("DATABRICKS_PATH")
 
-    print(f"Zlecam zadanie do Databricks (Universal Serverless)...")
+    print(f"Zlecam zadanie do Databricks (Serverless Mode)...")
 
-    # Maksymalnie uproszczony payload bez definicji środowisk i klastrów
+    # W trybie serverless MUSIMY zdefiniować środowisko w polu 'environments'
+    # i odwołać się do niego przez 'environment_key' w tasku.
     payload = {
-        "run_name": "GHA_Direct_Pull_Final",
+        "run_name": "GHA_Direct_Pull_Serverless",
+        "environments": [
+            {
+                "environment_key": "serverless_env",
+                "spec": {
+                    "client": "1" # Wymagane przez API dla serverless
+                }
+            }
+        ],
         "tasks": [
             {
                 "task_key": "download_task",
-                # Usuwamy environment_key i new_cluster
-                # W wielu środowiskach Serverless to wystarczy, by system sam dobrał zasoby
+                "environment_key": "serverless_env",
                 "spark_python_task": {
                     "python_file": "/Workspace/Users/konrad.wolkiewicz@o2.pl/inzynierka/chess_etl/download_file.py",
                     "parameters": [download_url, db_path]
@@ -32,6 +40,7 @@ def main():
         "Content-Type": "application/json"
     }
 
+    # Używamy API 2.1 - standard dla Jobs
     response = requests.post(f"{host}/api/2.1/jobs/runs/submit", json=payload, headers=headers)
 
     if response.status_code == 200:
