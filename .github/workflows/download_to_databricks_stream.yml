@@ -16,7 +16,7 @@ jobs:
         run: |
           echo "Instaluję Databricks CLI bezpośrednio..."
           # Pobieramy oficjalny skrypt instalacyjny i go uruchamiamy
-          curl -fsSL https://raw.githubusercontent.com/databricks/setup-databricks/main/install.sh | sh
+          curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
           
           echo "Rozpoczynam przesyłanie strumieniowe (Tryb Pancerny)..."
           # Używamy pełnej ścieżki /usr/local/bin/databricks, żeby uniknąć błędu 'command not found'
