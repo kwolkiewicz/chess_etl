@@ -8,9 +8,11 @@ REMOTE_PATH = f"dbfs:/Volumes/workspace/default/tmp/tmp_file"
 def trigger_github(url, use_proxy=True):
     github_download_url = "https://api.github.com/repos/toniejatoty/chess_etl/dispatches"
     github_action_status = "https://api.github.com/repos/toniejatoty/chess_etl/actions/runs"
+
     #https://dashboard.webshare.io/13338993/proxy/list?authenticationMethod=%22username_password%22&connectionMethod=%22direct%22&proxyControl=%220%22&rowsPerPage=10&page=0&order=%22asc%22&orderBy=null&searchValue=%22%22&removeType=%22refresh_all%22
     proxy_url=os.getenv('PROXY_URL') if use_proxy else ''
     
+
     payload = {
         "event_type": "universal_import",
         "client_payload": {
