@@ -1,39 +1,42 @@
 import os
 import requests
 import sys
-from databricks.sdk import WorkspaceClient
 
 def main():
-    host = os.getenv("DATABRICKS_HOST")
+    host = os.getenv("DATABRICKS_HOST").rstrip('/')
     token = os.getenv("DATABRICKS_TOKEN")
     download_url = os.getenv("DOWNLOAD_URL")
-    # Ścieżka MUSI zaczynać się od /Volumes/ (bez dbfs:)
     target_path = os.getenv("DATABRICKS_PATH")
 
-    w = WorkspaceClient(host=host, token=token)
+    print(f"Transfer Ultra-Light: Lichess -> GHA -> Databricks")
 
-    print(f"Most GHA: {download_url} -> {target_path}")
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/octet-stream"
+    }
 
     try:
-        # Pobieramy strumień z Lichess
-        with requests.get(download_url, stream=True) as r:
+        # requests.get z stream=True nie ładuje pliku do RAM
+        with requests.get(download_url, stream=True, timeout=30) as r:
             r.raise_for_status()
             
-            # Otwieramy strumień zapisu w Databricks
-            # overwrite=True pozwoli wznowić/nadpisać w razie błędu
-            with w.dbfs.open(target_path, write=True, overwrite=True) as f:
-                print("Transfer w toku...")
-                count = 0
-                for chunk in r.iter_content(chunk_size=1024 * 1024): # 1MB
-                    if chunk:
-                        f.write(chunk)
-                        count += 1
-                        if count % 100 == 0:
-                            print(f"Przesłano: {count} MB")
+            # Wysyłamy surowy strumień bajtów przez PUT
+            # To zużywa stałą, minimalną ilość RAM (kilkanaście MB)
+            response = requests.put(
+                f"{host}/api/2.1/unity-catalog/files{target_path}",
+                data=r.iter_content(chunk_size=512 * 1024), # Mniejszy chunk: 512KB
+                headers=headers,
+                timeout=None # Pozwalamy na długi transfer
+            )
 
-        print("Sukces! Plik jest w Databricks.")
+        if response.status_code in [200, 201]:
+            print("Sukces! Plik przesłany pomyślnie.")
+        else:
+            print(f"Błąd API ({response.status_code}): {response.text}")
+            sys.exit(1)
+
     except Exception as e:
-        print(f"Błąd podczas transferu: {e}")
+        print(f"Błąd podczas przesyłania: {e}")
         sys.exit(1)
 
 if __name__ == "__main__":
