@@ -1,37 +1,39 @@
 import os
 import requests
 import sys
+from databricks.sdk import WorkspaceClient
 
 def main():
-    host = os.getenv("DATABRICKS_HOST").rstrip('/')
+    host = os.getenv("DATABRICKS_HOST")
     token = os.getenv("DATABRICKS_TOKEN")
     download_url = os.getenv("DOWNLOAD_URL")
-    # Ważne: ścieżka do Volume musi zaczynać się od /Volumes/
+    # Ścieżka MUSI zaczynać się od /Volumes/ (bez dbfs:)
     target_path = os.getenv("DATABRICKS_PATH")
 
-    print(f"Inicjuję transfer: Lichess -> GHA -> Databricks Volume")
+    w = WorkspaceClient(host=host, token=token)
 
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Content-Type": "application/octet-stream"
-    }
+    print(f"Most GHA: {download_url} -> {target_path}")
 
-    # Pobieramy strumień z Lichess
-    with requests.get(download_url, stream=True) as r:
-        r.raise_for_status()
-        
-        # Wysyłamy strumień bezpośrednio do Databricks przy użyciu metody PUT
-        # Databricks API Files (Unity Catalog) wspiera przesyłanie strumieniowe przez PUT
-        response = requests.put(
-            f"{host}/api/2.1/unity-catalog/files{target_path}",
-            data=r.iter_content(chunk_size=1024 * 1024), # Przesyłaj kawałkami po 1MB
-            headers=headers
-        )
+    try:
+        # Pobieramy strumień z Lichess
+        with requests.get(download_url, stream=True) as r:
+            r.raise_for_status()
+            
+            # Otwieramy strumień zapisu w Databricks
+            # overwrite=True pozwoli wznowić/nadpisać w razie błędu
+            with w.dbfs.open(target_path, write=True, overwrite=True) as f:
+                print("Transfer w toku...")
+                count = 0
+                for chunk in r.iter_content(chunk_size=1024 * 1024): # 1MB
+                    if chunk:
+                        f.write(chunk)
+                        count += 1
+                        if count % 100 == 0:
+                            print(f"Przesłano: {count} MB")
 
-    if response.status_code in [200, 201]:
-        print("Sukces! Plik został przesłany do Databricks.")
-    else:
-        print(f"Błąd transferu ({response.status_code}): {response.text}")
+        print("Sukces! Plik jest w Databricks.")
+    except Exception as e:
+        print(f"Błąd podczas transferu: {e}")
         sys.exit(1)
 
 if __name__ == "__main__":
