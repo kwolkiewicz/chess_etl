@@ -16,3 +16,5 @@ def main():
         else:
             print(f"File {url} not found. Stopping.")             
             return 
+if __name__ == "__main__":
+    main()
