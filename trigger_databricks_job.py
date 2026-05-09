@@ -9,24 +9,23 @@ def main():
     download_url = os.getenv("DOWNLOAD_URL")
     db_path = os.getenv("DATABRICKS_PATH")
 
-    print(f"Zlecam zadanie do Databricks (Serverless Mode)...")
+    print(f"Zlecam zadanie do Databricks (Serverless non-REPL fix)...")
 
-    # W trybie serverless MUSIMY zdefiniować środowisko w polu 'environments'
-    # i odwołać się do niego przez 'environment_key' w tasku.
     payload = {
-        "run_name": "GHA_Direct_Pull_Serverless",
+        "run_name": "GHA_Direct_Pull_Final",
         "environments": [
             {
-                "environment_key": "serverless_env",
+                "environment_key": "serverless_batch_env",
                 "spec": {
-                    "client": "1" # Wymagane przez API dla serverless
+                    # Usuwamy "client": "1" i podajemy Spark Version
+                    "spark_version": "14.3.x-scala2.12" 
                 }
             }
         ],
         "tasks": [
             {
                 "task_key": "download_task",
-                "environment_key": "serverless_env",
+                "environment_key": "serverless_batch_env",
                 "spark_python_task": {
                     "python_file": "/Workspace/Users/konrad.wolkiewicz@o2.pl/inzynierka/chess_etl/download_file.py",
                     "parameters": [download_url, db_path]
@@ -40,12 +39,11 @@ def main():
         "Content-Type": "application/json"
     }
 
-    # Używamy API 2.1 - standard dla Jobs
     response = requests.post(f"{host}/api/2.1/jobs/runs/submit", json=payload, headers=headers)
 
     if response.status_code == 200:
         run_id = response.json().get("run_id")
-        print(f"Sukces! Zadanie wystartowało.")
+        print(f"Sukces! Zadanie wystartowało pomyślnie.")
         print(f"ID uruchomienia: {run_id}")
         print(f"Monitoruj tutaj: {host}/#job/{run_id}")
     else:
