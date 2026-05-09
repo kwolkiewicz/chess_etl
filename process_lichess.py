@@ -8,6 +8,7 @@ from find_eco import find_eco
 import re
 import zstandard as zstd
 import typing
+from download_file_using_github_action import trigger_github
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
      #'White', 'Black', 
@@ -107,7 +108,7 @@ def process_from_file_id(year, month):
         else:            
             month_str = str(month)
         url = f"https://database.lichess.org/standard/lichess_db_standard_rated_{year}-{month_str}.pgn.zst"
-       os.makedirs(FINAL_DIR, exist_ok=True)
+        os.makedirs(FINAL_DIR, exist_ok=True)
         try:
             trigger_github(url, use_proxy = False, stream_download=False)
         except:

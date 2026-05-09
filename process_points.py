@@ -15,6 +15,7 @@ POINTS_TMP = VOLUME_PATH / 'tmp' / 'points'
 POINTS_FINAL = VOLUME_PATH / 'points'
 TWIC_HISTORY_FILE = WORKSPACE_PATH / "metadata" / "processed_points.csv"
 LOCAL_PATH = WORKSPACE_PATH / "tmp" / "tmp_file"
+
 def moves_files_from_tmp_to_final(src, dst):
     src = Path(src)
     dst = Path(dst)
