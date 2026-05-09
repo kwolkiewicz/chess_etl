@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Setup Databricks CLI
-        uses: databricks/setup-databricks@v1
+        uses: databricks/setup-cli@v1
 
       - name: Stream data to Databricks
         env:
