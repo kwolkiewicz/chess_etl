@@ -2,19 +2,21 @@ name: Streaming data to databricks
 on:
   repository_dispatch:
     types: [stream_import]
+  workflow_dispatch:
 
 jobs:
   stream:
     runs-on: ubuntu-latest
     steps:
-      - name: Fetch code
+      - name: Checkout repository code
         uses: actions/checkout@v4
-      - name: Trigger Databricks file
+      - name: Install dependencies
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
+          pip install requests
+      - name: Run Python Streamer
         env:
-          DOWNLOAD_URL: ${{ github.event.client_payload.download_url }}
-          DATABRICKS_PATH: ${{ github.event.client_payload.databricks_path }}
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_URL }}
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
-        run: |
-          pip install databricks-sdk
-          python trigger_databricks_job.py
+          DOWNLOAD_URL: ${{ github.event.client_payload.download_url }}
+        run: python trigger_databricks_jobs.py
