@@ -19,4 +19,4 @@ jobs:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_URL }}
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
           DOWNLOAD_URL: ${{ github.event.client_payload.download_url }}
-        run: python trigger_databricks_jobs.py
+        run: python trigger_databricks_job.py
