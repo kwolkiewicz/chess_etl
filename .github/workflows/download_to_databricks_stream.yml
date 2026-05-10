@@ -12,14 +12,16 @@ jobs:
           echo "Instaluję Databricks CLI..."
           curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
           
-          echo "Rozpoczynam strumieniowanie segmentowe (Limit 4.5GB na segment)..."
-          
+          # Eksportujemy dane do środowiska
           export DATABRICKS_HOST="${{ secrets.DATABRICKS_URL }}"
           export DATABRICKS_TOKEN="${{ secrets.DATABRICKS_TOKEN }}"
           URL="${{ github.event.client_payload.download_url }}"
+          if [ -z "$URL" ]; then URL="https://database.lichess.org/standard/lichess_db_standard_rated_2024-04.pgn.zst"; fi
 
-          # curl pobiera dane
-          # split tnie strumień na kawałki po 4500MB (bezpieczny margines poniżej 5GB)
-          # --filter wysyła każdy kawałek jako osobny plik part_aa, part_ab itd.
-          
+          echo "Rozpoczynam cięcie i wysyłanie..."
+          # 1. Tworzymy folder docelowy (na wszelki wypadek)
+          /usr/local/bin/databricks fs mkdirs "dbfs:/Volumes/workspace/default/tmp/parts"
+
+          # 2. Rura: curl -> split -> databricks fs cp
+          # Używamy pełnej ścieżki i pojedynczych cudzysłowów dla filtra
           curl -L "$URL" | split -b 4500M --filter='/usr/local/bin/databricks fs cp - "dbfs:/Volumes/workspace/default/tmp/parts/chess_part_$FILE" --overwrite'
