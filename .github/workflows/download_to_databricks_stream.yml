@@ -2,7 +2,6 @@ name: Streaming data to databricks
 on:
   repository_dispatch:
     types: [stream_import]
-  workflow_dispatch: # Dodaję to, żebyś mógł odpalić ręcznie guzikiem w GHA
 
 jobs:
   stream:
@@ -13,14 +12,23 @@ jobs:
           echo "Instaluję Databricks CLI..."
           curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
           
-          echo "Rozpoczynam przesyłanie strumieniowe (Bridge Mode)..."
+          echo "Rozpoczynam przesyłanie strumieniowe..."
           
-          # 1. Eksportujemy sekrety, żeby procesy je widziały
-          export DATABRICKS_HOST="${{ secrets.DATABRICKS_URL }}"
-          export DATABRICKS_TOKEN="${{ secrets.DATABRICKS_TOKEN }}"
+          # Pobieramy dane z payloadu i sekrety
+          URL="${{ github.event.client_payload.download_url }}"
+          HOST="${{ secrets.DATABRICKS_URL }}"
+          TOKEN="${{ secrets.DATABRICKS_TOKEN }}"
           
-          # 2. Używamy 'fs cp' i przekierowujemy strumień przez /dev/stdin
-          # UWAGA: Sprawdź URL! wgsc2024.pgn.zst prawdopodobnie nie istnieje (zwraca 404)
+          # Sprawdzenie czy URL nie jest pusty
+          if [ -z "$URL" ]; then
+            echo "BŁĄD: download_url w payloadu jest pusty!"
+            exit 1
+          fi
+
+          echo "Pobieram z: $URL"
           
-          curl -L --retry 5 "https://database.lichess.org/standard/wgsc2024.pgn.zst" | \
+          # Most: curl -> databricks CLI przez /dev/stdin
+          curl -L --retry 5 "$URL" | \
+          DATABRICKS_HOST="$HOST" \
+          DATABRICKS_TOKEN="$TOKEN" \
           /usr/local/bin/databricks fs cp /dev/stdin "dbfs:/Volumes/workspace/default/tmp/lichess_data.pgn.zst" --overwrite
