@@ -2,15 +2,6 @@ name: Streaming data to databricks
 on:
   repository_dispatch:
     types: [stream_import]
-
-jobs:
-  stream:
-    runs-on: ubuntu-latest
-    steps:
-      name: Streaming data to databricks
-on:
-  repository_dispatch:
-    types: [stream_import]
   workflow_dispatch:
 
 jobs:
