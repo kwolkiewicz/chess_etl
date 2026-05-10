@@ -12,20 +12,19 @@ jobs:
           echo "Instaluję Databricks CLI..."
           curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
           
-          echo "Konfiguracja folderu..."
-          # Tworzymy folder docelowy przed startem rury
-          DATABRICKS_HOST="${{ secrets.DATABRICKS_URL }}" \
-          DATABRICKS_TOKEN="${{ secrets.DATABRICKS_TOKEN }}" \
-          /usr/local/bin/databricks fs mkdirs "/Volumes/workspace/default/tmp/parts"
-
-          echo "Rozpoczynam cięcie i wysyłanie (Limit 4.5GB)..."
-          
-          # KLUCZ: Przekazujemy zmienne wewnątrz filtra, żeby sub-shell je widział
+          # Eksportujemy dane do zmiennych lokalnych
+          export DATABRICKS_HOST="${{ secrets.DATABRICKS_URL }}"
+          export DATABRICKS_TOKEN="${{ secrets.DATABRICKS_TOKEN }}"
           URL="${{ github.event.client_payload.download_url }}"
           if [ -z "$URL" ]; then URL="https://database.lichess.org/standard/lichess_db_standard_rated_2024-04.pgn.zst"; fi
 
-          curl -L "$URL" | split -b 4500M --filter='
-            DATABRICKS_HOST="${{ secrets.DATABRICKS_URL }}" \
-            DATABRICKS_TOKEN="${{ secrets.DATABRICKS_TOKEN }}" \
-            /usr/local/bin/databricks fs cp - "/Volumes/workspace/default/tmp/parts/chess_part_$FILE" --overwrite
-          '
+          echo "Tworzę folder docelowy w Databricks..."
+          /usr/local/bin/databricks fs mkdirs "dbfs:/Volumes/workspace/default/tmp/parts"
+
+          echo "Rozpoczynam cięcie i wysyłanie (Limit 4.5GB na fragment)..."
+          # Używamy dbfs: tak jak wcześniej, ale tniemy strumień na kawałki
+          curl -L "$URL" | split -b 4500M --filter="
+            DATABRICKS_HOST='${{ secrets.DATABRICKS_URL }}' \
+            DATABRICKS_TOKEN='${{ secrets.DATABRICKS_TOKEN }}' \
+            /usr/local/bin/databricks fs cp - 'dbfs:/Volumes/workspace/default/tmp/parts/chess_part_\$FILE' --overwrite
+          "
