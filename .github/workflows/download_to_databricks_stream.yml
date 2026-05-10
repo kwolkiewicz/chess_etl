@@ -13,12 +13,17 @@ jobs:
           echo "Instaluję Databricks CLI..."
           curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
           
-          echo "Rozpoczynam przesyłanie strumieniowe (Tryb Mostu)..."
+          echo "Rozpoczynam przesyłanie strumieniowe..."
           
-          # KLUCZ: Mapujemy sekrety bezpośrednio przed komendą
-          # Jeśli Twój sekret w GitHub nazywa się DATABRICKS_URL, to tak go tu wpisujemy
+          # 1. Eksportujemy sekrety, żeby były dostępne dla wszystkich procesów w rurze
+          export DATABRICKS_HOST="${{ secrets.DATABRICKS_URL }}"
+          export DATABRICKS_TOKEN="${{ secrets.DATABRICKS_TOKEN }}"
+          
+          # 2. Używamy 'files upload' zamiast 'fs cp' - jest lepszy dla Volumes
+          # 3. Zamiast '-' używamy '/dev/stdin'
+          # 4. Ścieżka do Volume NIE POWINNA mieć przedrostka 'dbfs:'
           
           curl -L --retry 5 "https://database.lichess.org/standard/wgsc2024.pgn.zst" | \
-          DATABRICKS_HOST="${{ secrets.DATABRICKS_URL }}" \
-          DATABRICKS_TOKEN="${{ secrets.DATABRICKS_TOKEN }}" \
-          /usr/local/bin/databricks fs cp - "dbfs:/Volumes/workspace/default/tmp/lichess_data.pgn.zst" --overwrite
+          /usr/local/bin/databricks files upload "/Volumes/workspace/default/tmp/lichess_data.pgn.zst" \
+            --file /dev/stdin \
+            --overwrite
