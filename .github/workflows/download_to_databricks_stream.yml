@@ -12,13 +12,13 @@ jobs:
           echo "Instaluję Databricks CLI..."
           curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
           
-          # 1. Tworzymy plik configa - to sprawia, że Auth jest "nieśmiertelny" dla każdego kawałka
+          # 1. TWORZYMY GLOBALNĄ KONFIGURACJĘ (To rozwiązuje problem auth w sub-shellach)
           mkdir -p ~/.databricks
           echo "[DEFAULT]" > ~/.databrickscfg
           echo "host = ${{ secrets.DATABRICKS_URL }}" >> ~/.databrickscfg
           echo "token = ${{ secrets.DATABRICKS_TOKEN }}" >> ~/.databrickscfg
 
-          # 2. Tworzymy folder docelowy
+          # 2. Folder docelowy (tworzymy go przed startem transferu)
           /usr/local/bin/databricks fs mkdirs "dbfs:/Volumes/workspace/default/tmp/parts"
 
           echo "Rozpoczynam cięcie i wysyłanie (Limit 4.5GB)..."
@@ -26,6 +26,6 @@ jobs:
           URL="${{ github.event.client_payload.download_url }}"
           if [ -z "$URL" ]; then URL="https://database.lichess.org/standard/lichess_db_standard_rated_2024-04.pgn.zst"; fi
 
-          # 3. KLUCZ: Używamy POJEDYNCZYCH cudzysłowów wokół filtra.
-          # To sprawia, że GITHUB nie rusza zmiennej $FILE, zostawia ją dla SPLITA.
+          # 3. RURA: Używamy POJEDYNCZYCH cudzysłowów wokół filtra.
+          # To sprawia, że GITHUB nie rusza zmiennej $FILE, zostawia ją dla programu SPLIT.
           curl -L "$URL" | split -b 4500M --filter='/usr/local/bin/databricks fs cp - "dbfs:/Volumes/workspace/default/tmp/parts/chess_part_$FILE" --overwrite'
