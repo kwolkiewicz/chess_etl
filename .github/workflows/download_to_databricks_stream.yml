@@ -7,28 +7,19 @@ jobs:
   stream:
     runs-on: ubuntu-latest
     steps:
-      - name: Install and Stream to Databricks
+      - name: Install and Chunk-Stream to Databricks
         run: |
           echo "Instaluję Databricks CLI..."
           curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
           
-          echo "Rozpoczynam przesyłanie strumieniowe..."
+          echo "Rozpoczynam strumieniowanie segmentowe (Limit 4.5GB na segment)..."
           
-          # Pobieramy dane z payloadu i sekrety
+          export DATABRICKS_HOST="${{ secrets.DATABRICKS_URL }}"
+          export DATABRICKS_TOKEN="${{ secrets.DATABRICKS_TOKEN }}"
           URL="${{ github.event.client_payload.download_url }}"
-          HOST="${{ secrets.DATABRICKS_URL }}"
-          TOKEN="${{ secrets.DATABRICKS_TOKEN }}"
-          
-          # Sprawdzenie czy URL nie jest pusty
-          if [ -z "$URL" ]; then
-            echo "BŁĄD: download_url w payloadu jest pusty!"
-            exit 1
-          fi
 
-          echo "Pobieram z: $URL"
+          # curl pobiera dane
+          # split tnie strumień na kawałki po 4500MB (bezpieczny margines poniżej 5GB)
+          # --filter wysyła każdy kawałek jako osobny plik part_aa, part_ab itd.
           
-          # Most: curl -> databricks CLI przez /dev/stdin
-          curl -L --retry 5 "$URL" | \
-          DATABRICKS_HOST="$HOST" \
-          DATABRICKS_TOKEN="$TOKEN" \
-          /usr/local/bin/databricks fs cp /dev/stdin "dbfs:/Volumes/workspace/default/tmp/lichess_data.pgn.zst" --overwrite
+          curl -L "$URL" | split -b 4500M --filter='/usr/local/bin/databricks fs cp - "dbfs:/Volumes/workspace/default/tmp/parts/chess_part_$FILE" --overwrite'
