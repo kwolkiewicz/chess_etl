@@ -12,19 +12,20 @@ jobs:
           echo "Instaluję Databricks CLI..."
           curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
           
-          # Eksportujemy dane do zmiennych lokalnych
-          export DATABRICKS_HOST="${{ secrets.DATABRICKS_URL }}"
-          export DATABRICKS_TOKEN="${{ secrets.DATABRICKS_TOKEN }}"
+          # 1. Tworzymy plik configa - to sprawia, że Auth jest "nieśmiertelny" dla każdego kawałka
+          mkdir -p ~/.databricks
+          echo "[DEFAULT]" > ~/.databrickscfg
+          echo "host = ${{ secrets.DATABRICKS_URL }}" >> ~/.databrickscfg
+          echo "token = ${{ secrets.DATABRICKS_TOKEN }}" >> ~/.databrickscfg
+
+          # 2. Tworzymy folder docelowy
+          /usr/local/bin/databricks fs mkdirs "dbfs:/Volumes/workspace/default/tmp/parts"
+
+          echo "Rozpoczynam cięcie i wysyłanie (Limit 4.5GB)..."
+          
           URL="${{ github.event.client_payload.download_url }}"
           if [ -z "$URL" ]; then URL="https://database.lichess.org/standard/lichess_db_standard_rated_2024-04.pgn.zst"; fi
 
-          echo "Tworzę folder docelowy w Databricks..."
-          /usr/local/bin/databricks fs mkdirs "dbfs:/Volumes/workspace/default/tmp/parts"
-
-          echo "Rozpoczynam cięcie i wysyłanie (Limit 4.5GB na fragment)..."
-          # Używamy dbfs: tak jak wcześniej, ale tniemy strumień na kawałki
-          curl -L "$URL" | split -b 4500M --filter="
-            DATABRICKS_HOST='${{ secrets.DATABRICKS_URL }}' \
-            DATABRICKS_TOKEN='${{ secrets.DATABRICKS_TOKEN }}' \
-            /usr/local/bin/databricks fs cp - 'dbfs:/Volumes/workspace/default/tmp/parts/chess_part_\$FILE' --overwrite
-          "
+          # 3. KLUCZ: Używamy POJEDYNCZYCH cudzysłowów wokół filtra.
+          # To sprawia, że GITHUB nie rusza zmiennej $FILE, zostawia ją dla SPLITA.
+          curl -L "$URL" | split -b 4500M --filter='/usr/local/bin/databricks fs cp - "dbfs:/Volumes/workspace/default/tmp/parts/chess_part_$FILE" --overwrite'
