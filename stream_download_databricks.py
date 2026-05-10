@@ -1,9 +1,7 @@
-from time import time
-
+import time
 import requests
 import os
 import subprocess
-import json
 def run_workflow():
     url = os.getenv('DOWNLOAD_URL')
     host = os.getenv('DATABRICKS_HOST')
@@ -28,11 +26,14 @@ def run_workflow():
                         bytes_written += len(chunk)
                         if bytes_written >= chunk_limit:
                             break
-                
+                if bytes_written ==0:
+                    os.remove(temp_file)
+                    break
                 remote_path = f"{parts_dir}/part_{part}.zst"
                 subprocess.run(["databricks", "fs", "cp", temp_file, remote_path, "--overwrite"], check=True)                
                 os.remove(temp_file)
                 part += 1
+
 
         merge_on_databricks(host, token, parts_dir, target_path)
 
