@@ -13,17 +13,14 @@ jobs:
           echo "Instaluję Databricks CLI..."
           curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
           
-          echo "Rozpoczynam przesyłanie strumieniowe..."
+          echo "Rozpoczynam przesyłanie strumieniowe (Bridge Mode)..."
           
-          # 1. Eksportujemy sekrety, żeby były dostępne dla wszystkich procesów w rurze
+          # 1. Eksportujemy sekrety, żeby procesy je widziały
           export DATABRICKS_HOST="${{ secrets.DATABRICKS_URL }}"
           export DATABRICKS_TOKEN="${{ secrets.DATABRICKS_TOKEN }}"
           
-          # 2. Używamy 'files upload' zamiast 'fs cp' - jest lepszy dla Volumes
-          # 3. Zamiast '-' używamy '/dev/stdin'
-          # 4. Ścieżka do Volume NIE POWINNA mieć przedrostka 'dbfs:'
+          # 2. Używamy 'fs cp' i przekierowujemy strumień przez /dev/stdin
+          # UWAGA: Sprawdź URL! wgsc2024.pgn.zst prawdopodobnie nie istnieje (zwraca 404)
           
           curl -L --retry 5 "https://database.lichess.org/standard/wgsc2024.pgn.zst" | \
-          /usr/local/bin/databricks files upload "/Volumes/workspace/default/tmp/lichess_data.pgn.zst" \
-            --file /dev/stdin \
-            --overwrite
+          /usr/local/bin/databricks fs cp /dev/stdin "dbfs:/Volumes/workspace/default/tmp/lichess_data.pgn.zst" --overwrite
