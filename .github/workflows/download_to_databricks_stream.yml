@@ -7,25 +7,72 @@ jobs:
   stream:
     runs-on: ubuntu-latest
     steps:
-      - name: Install and Chunk-Stream to Databricks
+      name: Streaming data to databricks
+on:
+  repository_dispatch:
+    types: [stream_import]
+  workflow_dispatch:
+
+jobs:
+  stream:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Databricks CLI and Requests
         run: |
-          echo "Instaluję Databricks CLI..."
           curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
+          pip install requests
+
+      - name: Robust Stream-to-Chunk Upload
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_URL }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+          DOWNLOAD_URL: ${{ github.event.client_payload.download_url }}
+        run: |
+          python - <<EOF
+          import requests
+          import os
+          import subprocess
+
+          # Konfiguracja
+          url = os.getenv('DOWNLOAD_URL') or "https://database.lichess.org/standard/lichess_db_standard_rated_2024-04.pgn.zst"
+          target_dir = "dbfs:/Volumes/workspace/default/tmp/parts"
+          chunk_limit = 4 * 1024 * 1024 * 1024  # Bezpieczne 4GB
+
+          print(f"🚀 Startujemy. Pobieranie z: {url}")
           
-          # 1. TWORZYMY GLOBALNĄ KONFIGURACJĘ (To rozwiązuje problem auth w sub-shellach)
-          mkdir -p ~/.databricks
-          echo "[DEFAULT]" > ~/.databrickscfg
-          echo "host = ${{ secrets.DATABRICKS_URL }}" >> ~/.databrickscfg
-          echo "token = ${{ secrets.DATABRICKS_TOKEN }}" >> ~/.databrickscfg
+          # Upewnienie się, że folder istnieje
+          subprocess.run(["databricks", "fs", "mkdirs", target_dir], check=True)
 
-          # 2. Folder docelowy (tworzymy go przed startem transferu)
-          /usr/local/bin/databricks fs mkdirs "dbfs:/Volumes/workspace/default/tmp/parts"
-
-          echo "Rozpoczynam cięcie i wysyłanie (Limit 4.5GB)..."
+          with requests.get(url, stream=True) as r:
+              r.raise_for_status()
+              part = 0
+              while True:
+                  bytes_written = 0
+                  with open("temp_chunk.zst", "wb") as f:
+                      for chunk in r.iter_content(chunk_size=10 * 1024 * 1024): # 10MB bufor
+                          f.write(chunk)
+                          bytes_written += len(chunk)
+                          if bytes_written >= chunk_limit:
+                              break
+                  
+                  if bytes_written == 0:
+                      break
+                  
+                  # Wysyłanie gotowego pliku 4GB
+                  remote_path = f"{target_dir}/chess_part_{part:03d}.zst"
+                  print(f"📦 Wysyłanie części {part} ({bytes_written // (1024*1024)} MB)...")
+                  
+                  result = subprocess.run([
+                      "databricks", "fs", "cp", "temp_chunk.zst", remote_path, "--overwrite"
+                  ])
+                  
+                  if result.returncode != 0:
+                      print("❌ Błąd podczas wysyłania do Databricks!")
+                      exit(1)
+                      
+                  os.remove("temp_chunk.zst")
+                  print(f"✅ Część {part} wysłana pomyślnie.")
+                  part += 1
           
-          URL="${{ github.event.client_payload.download_url }}"
-          if [ -z "$URL" ]; then URL="https://database.lichess.org/standard/lichess_db_standard_rated_2024-04.pgn.zst"; fi
-
-          # 3. RURA: Używamy POJEDYNCZYCH cudzysłowów wokół filtra.
-          # To sprawia, że GITHUB nie rusza zmiennej $FILE, zostawia ją dla programu SPLIT.
-          curl -L "$URL" | split -b 4500M --filter='/usr/local/bin/databricks fs cp - "dbfs:/Volumes/workspace/default/tmp/parts/chess_part_$FILE" --overwrite'
+          print("🏆 Cały plik został przepompowany w kawałkach!")
+          EOF
