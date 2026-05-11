@@ -34,7 +34,13 @@ def trigger_github(url, use_proxy = True, stream_download=False):
         if status == 'completed':
             conclusion = latest_run['conclusion']
             if conclusion == 'success':
+                if stream_download:
+                    parts_path = "/Volumes/workspace/default/tmp/parts"
+                    os.system(f"cat {parts_path}/* > {REMOTE_PATH}")
+                    os.system(f"rm -rf {parts_path}")
                 break
             else:
                 raise Exception('Github action failed')    
         time.sleep(10)
+    
+        
