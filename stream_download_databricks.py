@@ -36,47 +36,23 @@ def run_workflow():
                     os.remove(temp_file)
                     break
                 remote_path = f"{parts_dir}/part_{part}.zst"
-                subprocess.run(["databricks", "fs", "cp", temp_file, remote_path, "--overwrite"], check=True)                
+                max_retries = 3
+                success=False
+                for attempt in range(max_retries):
+                    try:
+                        subprocess.run(["databricks", "fs", "cp", temp_file, remote_path, "--overwrite"], check=True) 
+                        success = True
+                        break               
+                    except: 
+                        time.sleep(20)
+                if not success:
+                    print('failed to upload part to databricks')
+                    exit(2)
                 os.remove(temp_file)
                 part += 1
 
     except Exception as e:
         exit(1)
 
-def merge_on_databricks(host, token, src, dest):
-    cluster_src = src.replace("dbfs:", "")
-    cluster_dest = dest.replace("dbfs:", "")
-    api_url = f"{host}/api/2.1/jobs/runs/submit"
-    payload = {
-        "run_name": "Merge Lichess Parts",
-        "tasks": [{
-            "task_key": "merge_task",
-            "new_cluster": {
-                "spark_version": "14.3.x-scala2.12",
-                "node_type_id": "Standard_DS3_v2", 
-                "num_workers": 0,
-                "spark_conf": {"spark.databricks.cluster.profile": "singleNode"}
-            },
-            "shell_command_task": {
-                "command": f"cat {cluster_src}/* > {cluster_dest} && rm -rf {cluster_src}"
-            }
-        }]
-    }
-    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
-    response = requests.post(api_url, headers=headers, json=payload)
-    run_id = response.json().get("run_id")
-    status_url = f"{host}/api/2.1/jobs/runs/get?run_id={run_id}"
-    while True:
-        status_resp = requests.get(status_url, headers=headers)
-        data = status_resp.json()
-        state = data["state"]
-        life_cycle = state['life_cycle_state']
-        result = state['result_state']
-        if life_cycle in ["TERMINATED", "SKIPPED", "INTERNAL_ERROR"]:
-            if result == "SUCCESS":
-                break
-            else:
-                exit(1)
-        time.sleep(30)
 if __name__ == "__main__":
     run_workflow()
