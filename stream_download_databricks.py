@@ -47,6 +47,8 @@ def run_workflow():
         exit(1)
 
 def merge_on_databricks(host, token, src, dest):
+    cluster_src = src.replace("dbfs:", "")
+    cluster_dest = dest.replace("dbfs:", "")
     api_url = f"{host}/api/2.1/jobs/runs/submit"
     payload = {
         "run_name": "Merge Lichess Parts",
@@ -59,7 +61,7 @@ def merge_on_databricks(host, token, src, dest):
                 "spark_conf": {"spark.databricks.cluster.profile": "singleNode"}
             },
             "shell_command_task": {
-                "command": f"cat /dbfs{src[5:]}/* > /dbfs{dest[5:]} && rm -rf /dbfs{src[5:]}"
+                "command": f"cat {cluster_src}/* > {cluster_dest} && rm -rf {cluster_src}"
             }
         }]
     }
