@@ -40,9 +40,6 @@ def run_workflow():
                 os.remove(temp_file)
                 part += 1
 
-
-        merge_on_databricks(host, token, parts_dir, target_path)
-
     except Exception as e:
         exit(1)
 
