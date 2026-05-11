@@ -1,4 +1,3 @@
-import sys
 import time
 import requests
 import os
@@ -7,60 +6,45 @@ def run_workflow():
     url = os.getenv('DOWNLOAD_URL')
     host = os.getenv('DATABRICKS_HOST')
     token = os.getenv('DATABRICKS_TOKEN')
-    target_path = os.getenv('TARGET_PATH') # np. dbfs:/Volumes/workspace/default/tmp/file.zst
-    
+    target_path = os.getenv('TARGET_PATH')
     dir_path = os.path.dirname(target_path)
     parts_dir = dir_path + "/parts"
     chunk_limit = 4 * 1024 * 1024 * 1024  # 4 GB
-
-    # Środowisko dla CLI (żeby na pewno widziało token)
-    my_env = os.environ.copy()
-    my_env["DATABRICKS_HOST"] = host
-    my_env["DATABRICKS_TOKEN"] = token
-
     try:
-        # KROK 1: Tworzymy folder docelowy (Kluczowy fix!)
-        print(f"📂 Tworzenie folderu: {parts_dir}")
-        subprocess.run(["databricks", "fs", "mkdirs", parts_dir], env=my_env, check=True)
 
-        with requests.get(url, stream=True, timeout=60) as r:
-            r.raise_for_status()
-            part = 0
-            stream = r.iter_content(chunk_size=32 * 1024 * 1024)
-            
-            while True:
-                temp_file = f"local_part_{part}.zst"
-                bytes_written = 0
+        part = 0
+        subprocess.run(["databricks", "fs", "mkdirs", parts_dir])
+        while True:
+            start_byte = part * chunk_limit
+            headers = {"Range": f"bytes={start_byte}-{start_byte + chunk_limit - 1}"}
+            temp_file = f"local_part_{part}.zst"
+            bytes_written = 0
+            with requests.get(url, stream=True, timeout=60, headers=headers) as r:
+                if r.status_code == 416:
+                    print(f"End of file")
+                    break
+                r.raise_for_status()
                 
+                stream = r.iter_content(chunk_size=32 * 1024 * 1024)
                 with open(temp_file, "wb") as f:
                     for chunk in stream:
                         f.write(chunk)
                         bytes_written += len(chunk)
                         if bytes_written >= chunk_limit:
                             break
-                
-                if bytes_written == 0:
-                    if os.path.exists(temp_file): os.remove(temp_file)
+                if bytes_written ==0:
+                    os.remove(temp_file)
                     break
-                
                 remote_path = f"{parts_dir}/part_{part}.zst"
-                print(f"📦 Wysyłanie: {temp_file} -> {remote_path}")
-                
-                # KROK 2: Wysyłka z jawnym przekazaniem środowiska
-                subprocess.run(["databricks", "fs", "cp", temp_file, remote_path, "--overwrite"], env=my_env, check=True)
-                
+                subprocess.run(["databricks", "fs", "cp", temp_file, remote_path, "--overwrite"], check=True)                
                 os.remove(temp_file)
-                print(f"✅ Część {part} gotowa.")
                 part += 1
 
-        print("🔗 Rozpoczynanie łączenia części...")
+
         merge_on_databricks(host, token, parts_dir, target_path)
 
     except Exception as e:
-        print(f"❌ KRYTYCZNY BŁĄD: {str(e)}")
-        import traceback
-        traceback.print_exc()
-        sys.exit(1)
+        exit(1)
 
 def merge_on_databricks(host, token, src, dest):
     api_url = f"{host}/api/2.1/jobs/runs/submit"
