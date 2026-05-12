@@ -151,20 +151,16 @@ def process_from_file_id(year, month):
 
 os.makedirs(LICHESS_HISTORY_FILE.parent, exist_ok=True)
 if not LICHESS_HISTORY_FILE.exists() or pd.read_csv(LICHESS_HISTORY_FILE).shape[0]<=1:
-    year = 2020
-    month = 12
+    year = 2026
+    month = 3
     df = pd.DataFrame(columns=['year', 'month'])
     df.to_csv(LICHESS_HISTORY_FILE, index=False)
 else:
     df = pd.read_csv(LICHESS_HISTORY_FILE)
-    if df.empty:
-        year = 2020
-        month = 12
-    else:
-        df = df.sort_values(by=['year', 'month'], ascending=[False, False])
-        latest_row = df.iloc[0]
-        year = latest_row['year']
-        month = latest_row['month']
+    df = df.sort_values(by=['year', 'month'], ascending=[False, False])
+    latest_row = df.iloc[0]
+    year = latest_row['year']
+    month = latest_row['month']
 
 process_from_file_id(year, month)
 
