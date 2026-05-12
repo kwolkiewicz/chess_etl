@@ -4,8 +4,6 @@ import os
 import subprocess
 def run_workflow():
     url = os.getenv('DOWNLOAD_URL')
-    host = os.getenv('DATABRICKS_HOST')
-    token = os.getenv('DATABRICKS_TOKEN')
     target_path = os.getenv('TARGET_PATH')
     dir_path = os.path.dirname(target_path)
     parts_dir = dir_path + "/parts"
