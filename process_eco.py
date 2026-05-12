@@ -1,9 +1,9 @@
+%pip install -r /Workspace/Users/konrad.wolkiewicz@o2.pl/inzynierka/chess_etl/requirements.txt
 import pandas as pd
 from pathlib import Path
 import os
-%pip install -U fsspec huggingface_hub
-BASE_DIR = Path(os.getcwd())
-ECO_DIR = BASE_DIR / "data_warehouse" / "eco"
+
+ECO_DIR = Path("/Volumes/workspace/default/data_warehouse/eco")
 ECO_FILE = ECO_DIR / "chess_openings.parquet"
 if not ECO_FILE.exists():
     os.makedirs(ECO_DIR, exist_ok=True)

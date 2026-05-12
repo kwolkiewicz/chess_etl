@@ -1,17 +1,21 @@
 import os
 from pathlib import Path
 import pandas as pd
-import requests
 import zipfile
 from pathlib import Path
 import shutil
+from download_file_using_github_action import trigger_github
+import time
 months = ['jan','feb','mar','apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
-BASE_DIR = Path(__file__).resolve().parent
-PLAYER_PATH = BASE_DIR / 'data_warehouse' / 'players' / 'players_master.parquet'
-POINTS_TMP = BASE_DIR / "data_warehouse" /'tmp'/ "points"
-POINTS_FINAL = BASE_DIR / "data_warehouse" / "points"
-TWIC_HISTORY_FILE = BASE_DIR / "metadata" / "processed_points.csv"
 tempos = ["rapid", "blitz", "standard"]
+WORKSPACE_PATH = Path("/Volumes/workspace/default")
+VOLUME_PATH = WORKSPACE_PATH / "data_warehouse"
+PLAYER_PATH = VOLUME_PATH / 'players' / 'players_master.parquet'
+POINTS_TMP = VOLUME_PATH / 'tmp' / 'points'
+POINTS_FINAL = VOLUME_PATH / 'points'
+TWIC_HISTORY_FILE = WORKSPACE_PATH / "metadata" / "processed_points.csv"
+LOCAL_PATH = WORKSPACE_PATH / "tmp" / "tmp_file"
+
 def moves_files_from_tmp_to_final(src, dst):
     src = Path(src)
     dst = Path(dst)
@@ -35,7 +39,6 @@ def update_master_player_database(new_month_df):
         combined = pd.concat([old_master, new_players], ignore_index=True)
         final_master = combined.drop_duplicates(subset=['fide_id'], keep='last')
         
-        
     else:
         final_master = new_players
 
@@ -54,16 +57,16 @@ def download_twic_points(month,year):
         for tempo in tempos:            
             month_name = months[month-1]
             url = f'https://ratings.fide.com/download/{tempo}_{month_name}{str(year)[2:]}frl.zip'
-            filename = f"{tempo}_{month_name}{year}frl.zip"
-            path = POINTS_TMP / filename
-            response = requests.get(url)
-            os.makedirs(POINTS_TMP, exist_ok=True)
-            if response.status_code == 200:
-                with open(path, 'wb') as f:
-                    f.write(response.content)
+            try:
+                trigger_github(url)
+                while not os.path.exists(LOCAL_PATH):
+                    parent_dir = os.path.dirname(LOCAL_PATH)
+                    if os.path.exists(parent_dir):
+                        os.listdir(parent_dir) 
+                        time.sleep(10)        
 
                 col_name = f"{month_name.upper()}{str(year)[2:]}"
-                with zipfile.ZipFile(path,'r') as z:
+                with zipfile.ZipFile(LOCAL_PATH,'r') as z:
                     with z.open(z.namelist()[0]) as f:
                         df_fide = pd.read_fwf(f)
                         update_master_player_database(df_fide)
@@ -73,9 +76,9 @@ def download_twic_points(month,year):
                         'year':year,
                         'month': month,
                         'Tempo': tempo})], ignore_index=True)
-                os.remove(path)
+                os.remove(LOCAL_PATH)
             
-            else: 
+            except: 
                 os.makedirs(POINTS_TMP, exist_ok=True)
                 if points_df_twic.empty:
                     return
@@ -91,11 +94,11 @@ def download_twic_points(month,year):
                 moves_files_from_tmp_to_final(POINTS_TMP, POINTS_FINAL)
                 for tempo in tempos:
                     checkpoint_df = pd.DataFrame({'tempo': [tempo], 'year': [year], 'month': [month]})
-                    checkpoint_df.to_csv(
+                    tmp_twic_history_file = pd.read_csv(TWIC_HISTORY_FILE)
+                    tmp_twic_history_file = pd.concat([tmp_twic_history_file, checkpoint_df], ignore_index=True)
+                    tmp_twic_history_file.to_csv(
                         TWIC_HISTORY_FILE, 
-                        mode='a', 
-                        index=False,
-                        header=False 
+                        index=False, 
                     )
                 return
 
@@ -110,16 +113,17 @@ def download_twic_points(month,year):
         
         for tempo in tempos:
             checkpoint_df = pd.DataFrame({'tempo': [tempo], 'year': [year], 'month': [month]})
-            checkpoint_df.to_csv(
-            TWIC_HISTORY_FILE, 
-            mode='a', 
-            index=False,
-            header=False )
+            tmp_twic_history_file = pd.read_csv(TWIC_HISTORY_FILE)
+            tmp_twic_history_file = pd.concat([tmp_twic_history_file, checkpoint_df], ignore_index=True)
+            tmp_twic_history_file.to_csv(
+                TWIC_HISTORY_FILE, 
+                index=False,
+            )
         points_df_twic=pd.DataFrame(columns = ['fide_id', 'Rating', 'year','month', 'Tempo'])
         points_df_twic = points_df_twic.astype({'fide_id': int, 'Rating': int, 'year': int, 'month': int, 'Tempo': 'category'})
 os.makedirs(TWIC_HISTORY_FILE.parent, exist_ok=True)
 
-if not TWIC_HISTORY_FILE.exists():
+if not TWIC_HISTORY_FILE.exists() or pd.read_csv(TWIC_HISTORY_FILE).shape[0] <=1:
     latest_year = 2024
     latest_month = 3
     df = pd.DataFrame(columns=['tempo', 'year', 'month'])

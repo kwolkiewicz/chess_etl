@@ -9,20 +9,17 @@ jobs:
     steps:
       - name: Download File
         run: |
-          # Pobieramy dane z payloadu
           URL="${{ github.event.client_payload.download_url }}"
           PROXY="${{ github.event.client_payload.proxy }}"
           if [ -n "$PROXY" ]; then
-            echo "Używam proxy: $PROXY"
+            echo "Using Proxy: $PROXY"
             PROXY_FLAG="-x $PROXY"
           else
-            echo "Brak proxy"
+            echo "No proxy provided"
             PROXY_FLAG=""
           fi
           
-          echo "Pobieram z: $URL"
-          
-          # Pobieramy plik i zapisujemy go pod stałą nazwą tymczasową
+          echo "Downloading from: $URL"
           curl -f -L \
             $PROXY_FLAG \
             -H "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36" \
@@ -39,5 +36,5 @@ jobs:
         run: |
           curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
           TARGET_PATH="${{ github.event.client_payload.databricks_path }}"
-          echo "Wysyłam plik do: $TARGET_PATH"
+          echo "Sending file to: $TARGET_PATH"
           databricks fs cp "temp_file.bin" "$TARGET_PATH" --overwrite
