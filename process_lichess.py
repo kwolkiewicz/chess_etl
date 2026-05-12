@@ -2,12 +2,10 @@ import io
 import shutil
 import pandas as pd
 from pathlib import Path
-import requests
 import os
 from find_eco import find_eco
 import re
 import zstandard as zstd
-import typing
 from download_file_using_github_action import trigger_github
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
@@ -37,7 +35,7 @@ WORKSPACE_PATH = Path("/Volumes/workspace/default")
 LICHESS_HISTORY_FILE = WORKSPACE_PATH / "metadata" / "processed_lichess.csv"
 TMP_DIR = WORKSPACE_PATH / "tmp"
 FINAL_DIR = WORKSPACE_PATH / "data_warehouse" / "lichess"
-TMP_FILE = TMP_DIR / "lichess_temp.pgn.zst"
+TMP_FILE = TMP_DIR / "tmp_file"
 BATCH_SIZE = 100000
 def parse_game(stream): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
@@ -150,7 +148,7 @@ def process_from_file_id(year, month):
             os.remove(TMP_FILE)
 
 os.makedirs(LICHESS_HISTORY_FILE.parent, exist_ok=True)
-if not LICHESS_HISTORY_FILE.exists() or pd.read_csv(LICHESS_HISTORY_FILE).shape[0]<=1:
+if not LICHESS_HISTORY_FILE.exists() or pd.read_csv(LICHESS_HISTORY_FILE).shape[0]<1:
     year = 2026
     month = 3
     df = pd.DataFrame(columns=['year', 'month'])
