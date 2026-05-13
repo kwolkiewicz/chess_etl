@@ -4,9 +4,10 @@ import io
 import pandas as pd
 from pathlib import Path
 import os
-import time
 from find_eco import find_eco
 from download_file_using_github_action import trigger_github
+from pyspark.sql import SparkSession
+spark = SparkSession.builder.getOrCreate()
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
      #'White', 'Black',
@@ -30,11 +31,9 @@ ALL_COLUMNS = [
     'ECO_ID'  
 ]
 WORKSPACE_PATH = Path("/Volumes/workspace/default")
-TWIC_HISTORY_FILE = WORKSPACE_PATH / "metadata" / "processed_twic.csv"
-
-FINAL_DIR = WORKSPACE_PATH / "data_warehouse" / "twic"
-
-LOCAL_PATH = WORKSPACE_PATH / "tmp" / "tmp_file"
+TWIC_METADATA = WORKSPACE_PATH / "metadata" / "processed_twic.csv"
+SILVER = 'default.silver_twic'
+BRONZE = WORKSPACE_PATH / "bronze" / "twic"
 
 def parse_game(stream): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
@@ -67,23 +66,18 @@ def parse_game(stream):
     return None
 
 
-
 def process_from_file_id(file_name):
     while True:
         file_name+=1 
         url = f'https://theweekinchess.com/zips/twic{file_name}g.zip'
-        try:
-            trigger_github(url)
-        except:
-            print(f"File twic{file_name}g.zip not found. Stopping.")
-            return
-        while not os.path.exists(LOCAL_PATH):
-            parent_dir = os.path.dirname(LOCAL_PATH)
-            if os.path.exists(parent_dir):
-                os.listdir(parent_dir) 
-            time.sleep(10)
+        if not os.path.exists(BRONZE / f'twic{file_name}g.zip'):
+            try:
+                trigger_github(url, remote_path=f"dbfs:{BRONZE / f'twic{file_name}g.zip'}")
+            except:
+                print(f"File twic{file_name}g.zip not found. Stopping.")
+                return
         games_list = []
-        with zipfile.ZipFile(LOCAL_PATH,'r') as z:
+        with zipfile.ZipFile(BRONZE / f'twic{file_name}g.zip','r') as z:
             for file in z.namelist():
                 with z.open(file) as f:
                     stream = io.TextIOWrapper(f, encoding='latin-1')
@@ -99,34 +93,30 @@ def process_from_file_id(file_name):
             df_games['year'] = df_games['Date'].str[:4].astype(int)
             df_games['month'] = df_games['Date'].str[5:7].astype(int)
             df_games['day'] = df_games['Date'].str[8:10].astype(int)
-            df_games.to_parquet(
-            FINAL_DIR,
-            engine='pyarrow',
-            index=False,
-            partition_cols=['year', 'month', 'day']
-            )
+            spark_df = spark.createDataFrame(df_games)
+            spark_df.write.format('delta').mode('append').partitionBy('year', 'month', 'day').saveAsTable(SILVER)
             
             
             checkpoint_df = pd.DataFrame({'file_name': [file_name]})
-            stash_twic_history_file = pd.read_csv(TWIC_HISTORY_FILE)
+            stash_twic_history_file = pd.read_csv(TWIC_METADATA)
             checkpoint_df = pd.concat([stash_twic_history_file,checkpoint_df], ignore_index = True)
             checkpoint_df.to_csv(
-                TWIC_HISTORY_FILE, 
+                TWIC_METADATA, 
                 index=False,
             )
-        os.remove(LOCAL_PATH)
 
 
-os.makedirs(TWIC_HISTORY_FILE.parent, exist_ok=True)
-if not TWIC_HISTORY_FILE.exists() or pd.read_csv(TWIC_HISTORY_FILE).shape[0]<=1:
+dbutils.fs.mkdirs(str(BRONZE))
+if not TWIC_METADATA.exists() or pd.read_csv(TWIC_METADATA).shape[0]<1:
     #file_name = 1528
     file_name = 1635
     df = pd.DataFrame(columns=['file_name'])
-    df.to_csv(TWIC_HISTORY_FILE, index=False)
+    df.to_csv(TWIC_METADATA, index=False)
 else:
-    df = pd.read_csv(TWIC_HISTORY_FILE)
+    df = pd.read_csv(TWIC_METADATA)
     df = df.sort_values(by=['file_name'], ascending=[False])
     latest_row = df.iloc[0]
     file_name = latest_row['file_name']
 
+os.makedirs(BRONZE, exist_ok=True)
 process_from_file_id(file_name)

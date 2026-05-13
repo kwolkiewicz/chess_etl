@@ -1,5 +1,7 @@
 import gc
 import re
+from databricks.connect import DatabricksSession
+spark = DatabricksSession.builder.getOrCreate()
 ECO_PATH ="default.silver_eco"
 df_eco_global = spark.table(ECO_PATH).toPandas()
 ECO_DICT = dict(zip(df_eco_global['pgn_clean'], df_eco_global['opening_id']))
