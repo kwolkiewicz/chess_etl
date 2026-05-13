@@ -104,7 +104,7 @@ def process_from_file_id(year, month):
         path = BRONZE / f"lichess_db_standard_rated_{year}-{month_str}.pgn.zst"
         if not path.exists():
             try:
-                trigger_github(url, remote_path=path, use_proxy = False, stream_download=True)
+                trigger_github(url, remote_path=f"dbfs:{BRONZE / f'lichess_db_standard_rated_{year}-{month_str}.pgn.zst'}", use_proxy = False, stream_download=True)
             except:
                 print(f"File lichess_db_standard_rated_{year}-{month_str}.pgn.zst not found. Stopping.")             
                 return 
@@ -141,7 +141,7 @@ def process_from_file_id(year, month):
                 LICHESS_METADATA, 
                 index=False,
             )
-os.makedirs(BRONZE, exist_ok=True)
+dbutils.fs.mkdirs(str(BRONZE))
 os.makedirs(LICHESS_METADATA.parent, exist_ok=True)
 if not LICHESS_METADATA.exists() or pd.read_csv(LICHESS_METADATA).shape[0]<1:
     year = 2026
