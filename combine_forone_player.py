@@ -1,9 +1,7 @@
-import requests
 import io
 import pandas as pd
 import re
 from find_eco import find_eco
-import os
 from pathlib import Path
 from weather import fetch_weather_data
 from download_file_using_github_action import trigger_github
