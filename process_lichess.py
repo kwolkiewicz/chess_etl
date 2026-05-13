@@ -1,5 +1,4 @@
 import io
-import shutil
 import pandas as pd
 from pathlib import Path
 import os
@@ -33,7 +32,7 @@ ALL_COLUMNS = [
 WORKSPACE_PATH = Path("/Volumes/workspace/default")
 
 LICHESS_METADATA = WORKSPACE_PATH / "metadata" / "processed_lichess.csv"
-SILVER = 'default.lichess_silver'
+SILVER = 'default.silver_lichess'
 BRONZE = WORKSPACE_PATH / 'bronze' / "lichess"
 BATCH_SIZE = 100000
 def parse_game(stream): 
