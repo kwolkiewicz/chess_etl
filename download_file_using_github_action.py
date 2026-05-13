@@ -4,8 +4,7 @@ from dotenv import load_dotenv
 import requests, json
 load_dotenv()
 token = os.getenv("GITHUB_TOKEN")
-REMOTE_PATH = f"dbfs:/Volumes/workspace/default/tmp/tmp_file"
-def trigger_github(url, use_proxy = True, stream_download=False):
+def trigger_github(url, remote_path, use_proxy = True, stream_download=False ):
     github_download_url = "https://api.github.com/repos/toniejatoty/chess_etl/dispatches"
     github_action_status = "https://api.github.com/repos/toniejatoty/chess_etl/actions/runs"
 
@@ -17,7 +16,7 @@ def trigger_github(url, use_proxy = True, stream_download=False):
         "event_type": event_type,
         "client_payload": {
             "download_url": f"{url}",
-            "databricks_path": f"{REMOTE_PATH}",
+            "databricks_path": f"{remote_path}",
             "proxy": proxy_url
         }
     }
@@ -35,7 +34,7 @@ def trigger_github(url, use_proxy = True, stream_download=False):
             conclusion = latest_run['conclusion']
             if conclusion == 'success':
                 if stream_download:
-                    clean_remote_path = REMOTE_PATH.replace("dbfs:", "")
+                    clean_remote_path = remote_path.replace("dbfs:", "")
                     parts_path = "/Volumes/workspace/default/tmp/parts"
                     os.system(f"cat {parts_path}/* > {clean_remote_path}")
     

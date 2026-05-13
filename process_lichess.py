@@ -32,10 +32,9 @@ ALL_COLUMNS = [
 ]
 WORKSPACE_PATH = Path("/Volumes/workspace/default")
 
-LICHESS_HISTORY_FILE = WORKSPACE_PATH / "metadata" / "processed_lichess.csv"
-TMP_DIR = WORKSPACE_PATH / "tmp"
-FINAL_DIR = WORKSPACE_PATH / "data_warehouse" / "lichess"
-TMP_FILE = TMP_DIR / "tmp_file"
+LICHESS_METADATA = WORKSPACE_PATH / "metadata" / "processed_lichess.csv"
+SILVER = 'default.lichess_silver'
+BRONZE = WORKSPACE_PATH / 'bronze' / "lichess"
 BATCH_SIZE = 100000
 def parse_game(stream): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
@@ -68,32 +67,29 @@ def parse_game(stream):
         result['ECO_ID'] = find_eco(game)
         return result
     return None
-def save_to_parquet(games_list, output_dir):
+def save_to_silver_delta(games_list):
     if games_list:
         df_games = pd.DataFrame(games_list)
         df_games['year'] = df_games['Date'].str[:4].astype(int)
         df_games['month'] = df_games['Date'].str[5:7].astype(int)
         df_games['day'] = df_games['Date'].str[8:10].astype(int)
-        df_games.to_parquet(
-        output_dir,
-        engine='pyarrow',
-        index=False,
-        partition_cols=['year', 'month', 'day']
-        )
-def moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR):
-    tmp_dir = Path(TMP_DIR)
-    final_dir = Path(FINAL_DIR)
+        spark_df = spark.createDataFrame(df_games)
+        spark_df.write.format('delta').mode('append').partitionBy('year', 'month', 'day').saveAsTable(SILVER)
 
-    for item in tmp_dir.iterdir():
-        if item.is_dir():
-            target = final_dir / item.name
+# def moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR):
+#     tmp_dir = Path(TMP_DIR)
+#     final_dir = Path(FINAL_DIR)
+
+#     for item in tmp_dir.iterdir():
+#         if item.is_dir():
+#             target = final_dir / item.name
             
-            if target.exists():
-                for subitem in item.iterdir():
-                    shutil.move(str(subitem), str(target / subitem.name))
-                item.rmdir()
-            else:
-                shutil.move(str(item), str(target))
+#             if target.exists():
+#                 for subitem in item.iterdir():
+#                     shutil.move(str(subitem), str(target / subitem.name))
+#                 item.rmdir()
+#             else:
+#                 shutil.move(str(item), str(target))
     
 def process_from_file_id(year, month):
     while True:
@@ -106,15 +102,15 @@ def process_from_file_id(year, month):
         else:            
             month_str = str(month)
         url = f"https://database.lichess.org/standard/lichess_db_standard_rated_{year}-{month_str}.pgn.zst"
-        
-        os.makedirs(FINAL_DIR, exist_ok=True)
-        try:
-            trigger_github(url, use_proxy = False, stream_download=True)
-        except:
-            print(f"File lichess_db_standard_rated_{year}-{month_str}.pgn.zst not found. Stopping.")             
-            return 
+        path = BRONZE / f"lichess_db_standard_rated_{year}-{month_str}.pgn.zst"
+        if not path.exists():
+            try:
+                trigger_github(url, remote_path=path, use_proxy = False, stream_download=True)
+            except:
+                print(f"File lichess_db_standard_rated_{year}-{month_str}.pgn.zst not found. Stopping.")             
+                return 
 
-        with open(TMP_FILE, 'rb') as f:
+        with open(path, 'rb') as f:
 
             dctx = zstd.ZstdDecompressor()
             with dctx.stream_reader(f) as reader:
@@ -129,33 +125,32 @@ def process_from_file_id(year, month):
                         if counter % BATCH_SIZE == 0:
                             #print(games_list)
                             print(f"Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}")
-                            save_to_parquet(games_list, TMP_DIR)
+                            save_to_silver_delta(games_list)
                             games_list = []
                     if res is None:
                         break
 
 
             if games_list:
-                save_to_parquet(games_list, TMP_DIR)
+                save_to_silver_delta(games_list)
             
-            moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR)
+            #moves_files_from_tmp_to_final(path, SILVER)
             checkpoint_df = pd.DataFrame({'year': [year], 'month': [month]})
-            stash_lichess_history_file = pd.read_csv(LICHESS_HISTORY_FILE)
+            stash_lichess_history_file = pd.read_csv(LICHESS_METADATA)
             checkpoint_df = pd.concat([stash_lichess_history_file,checkpoint_df], ignore_index = True)
             checkpoint_df.to_csv(
-                LICHESS_HISTORY_FILE, 
+                LICHESS_METADATA, 
                 index=False,
             )
-            os.remove(TMP_FILE)
-
-os.makedirs(LICHESS_HISTORY_FILE.parent, exist_ok=True)
-if not LICHESS_HISTORY_FILE.exists() or pd.read_csv(LICHESS_HISTORY_FILE).shape[0]<1:
+os.makedirs(BRONZE, exist_ok=True)
+os.makedirs(LICHESS_METADATA.parent, exist_ok=True)
+if not LICHESS_METADATA.exists() or pd.read_csv(LICHESS_METADATA).shape[0]<1:
     year = 2026
     month = 2
     df = pd.DataFrame(columns=['year', 'month'])
-    df.to_csv(LICHESS_HISTORY_FILE, index=False)
+    df.to_csv(LICHESS_METADATA, index=False)
 else:
-    df = pd.read_csv(LICHESS_HISTORY_FILE)
+    df = pd.read_csv(LICHESS_METADATA)
     df = df.sort_values(by=['year', 'month'], ascending=[False, False])
     latest_row = df.iloc[0]
     year = latest_row['year']
