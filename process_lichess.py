@@ -9,7 +9,7 @@ import zstandard as zstd
 from download_file_using_github_action import trigger_github
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
-     #'White', 'Black', 
+    'White', 'Black', 
     'Result', 
     #'UTCDate', 'UTCTime', 
     'WhiteElo', 'BlackElo', #'WhiteRatingDiff', 
@@ -151,7 +151,7 @@ def process_from_file_id(year, month):
 os.makedirs(LICHESS_HISTORY_FILE.parent, exist_ok=True)
 if not LICHESS_HISTORY_FILE.exists() or pd.read_csv(LICHESS_HISTORY_FILE).shape[0]<1:
     year = 2026
-    month = 3
+    month = 2
     df = pd.DataFrame(columns=['year', 'month'])
     df.to_csv(LICHESS_HISTORY_FILE, index=False)
 else:

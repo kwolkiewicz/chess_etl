@@ -1,16 +1,33 @@
-import requests
+import json
+from pathlib import Path
 import pandas as pd
-
+from download_file_using_github_action import trigger_github
+WORKSPACE_PATH = Path("/Volumes/workspace/default")
+TMP_PATH = WORKSPACE_PATH / "tmp" / "tmp_file"
 def get_coordinates(location_name):
-    url = f"https://geocoding-api.open-meteo.com/v1/search?name={location_name}&count=1&format=json"
-    response = requests.get(url).json()
+    safe_location = location_name.replace(" ", "+")
+    url = f"https://geocoding-api.open-meteo.com/v1/search?name={safe_location}&count=1&format=json&language=en"
+    try:
+        trigger_github(url, use_proxy = True, stream_download=False)
+    except:
+        print(f"Error fetching coordinates for {safe_location}.")
+        return None, None
+    with open(TMP_PATH, 'r') as f:
+        response = json.load(f)
     if 'results' in response:
         return response['results'][0]['latitude'], response['results'][0]['longitude']
     
     city_only = " ".join(location_name.split(' ')[:-1])
+    safe_city_only = city_only.replace(" ", "+")
     
-    url = f"https://geocoding-api.open-meteo.com/v1/search?name={city_only}&count=1&format=json"
-    response = requests.get(url).json()
+    url = f"https://geocoding-api.open-meteo.com/v1/search?name={safe_city_only}&count=1&format=json&language=en"
+    try:
+        trigger_github(url, use_proxy = True, stream_download=False)
+    except:
+        print(f"Error fetching coordinates for {city_only}.")
+        return None, None
+    with open(TMP_PATH, 'r') as f:
+        response = json.load(f)
     if 'results' in response:
         return response['results'][0]['latitude'], response['results'][0]['longitude']
         
@@ -43,7 +60,13 @@ def fetch_weather_data(df, online_city=None):
             weather_url = f"https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&start_date={start_dt.strftime('%Y-%m-%d')}&end_date={end_dt.strftime('%Y-%m-%d')}&hourly=temperature_2m,surface_pressure&timezone=UTC"
         else:
             weather_url = f"https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&start_date={start_dt.strftime('%Y-%m-%d')}&end_date={end_dt.strftime('%Y-%m-%d')}&hourly=temperature_2m,surface_pressure&timezone=auto"
-        weather_response = requests.get(weather_url).json()
+        try:
+            trigger_github(weather_url, use_proxy = True, stream_download=False)
+        except:
+            print(f"Error fetching weather data for {site}.")
+            return 
+        with open(TMP_PATH, 'r') as f:
+            weather_response = json.load(f)
         weather_df = pd.DataFrame(weather_response['hourly'])
         weather_df['time'] = pd.to_datetime(weather_df['time'])
 
