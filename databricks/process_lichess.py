@@ -2,10 +2,10 @@ import io
 import pandas as pd
 from pathlib import Path
 import os
-from find_eco import find_eco, init_eco_dict
+from inzynier.chess_etl.databricks.find_eco import find_eco, init_eco_dict
 import re
 import zstandard as zstd
-from download_file_using_github_action import trigger_github
+from inzynier.chess_etl.databricks.download_file_using_github_action import trigger_github
 import time
 from databricks.connect import DatabricksSession
 spark = DatabricksSession.builder.getOrCreate()
@@ -14,7 +14,7 @@ ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
     'White', 'Black', 
     'Result', 
-    #'UTCDate', 'UTCTime', 
+    'UTCDate', 'UTCTime', 
     'WhiteElo', 'BlackElo', #'WhiteRatingDiff', 
     #'BlackRatingDiff',
     #'ECO', 'Opening',
@@ -98,7 +98,7 @@ def save_to_silver_delta(games_list):
                 spark = DatabricksSession.builder.getOrCreate()
             except Exception as ex:
                 print(f'Failed to reconnect Spark: {ex}')
-        raise Exception(e)
+    raise Exception(e)
 # def moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR):
 #     tmp_dir = Path(TMP_DIR)
 #     final_dir = Path(FINAL_DIR)
@@ -154,7 +154,6 @@ def process_from_file_id(year, month):
                             games_list = []
                     if res is None:
                         break
-
 
             if games_list:
                 save_to_silver_delta(games_list)

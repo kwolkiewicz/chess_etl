@@ -4,7 +4,7 @@ import pandas as pd
 import zipfile
 from pathlib import Path
 import shutil
-from download_file_using_github_action import trigger_github
+from inzynier.chess_etl.databricks.download_file_using_github_action import trigger_github
 import time
 months = ['jan','feb','mar','apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 tempos = ["rapid", "blitz", "standard"]
