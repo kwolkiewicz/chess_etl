@@ -1,13 +1,19 @@
 import gc
 import re
-from databricks.connect import DatabricksSession
-spark = DatabricksSession.builder.getOrCreate()
 ECO_PATH ="default.silver_eco"
-df_eco_global = spark.table(ECO_PATH).toPandas()
-ECO_DICT = dict(zip(df_eco_global['pgn_clean'], df_eco_global['opening_id']))
-MAX_ECO_MOVES = df_eco_global['pgn_clean'].str.split().str.len().max()
-del df_eco_global
-gc.collect()
+ECO_DICT = None
+MAX_ECO_MOVES = None
+
+def init_eco_dict(spark):
+    global ECO_DICT, MAX_ECO_MOVES
+    if ECO_DICT is not None and MAX_ECO_MOVES is not None:
+        return
+    df_eco_global = spark.table(ECO_PATH).toPandas()
+    ECO_DICT = dict(zip(df_eco_global['pgn_clean'], df_eco_global['opening_id']))
+    MAX_ECO_MOVES = df_eco_global['pgn_clean'].str.split().str.len().max()    
+    del df_eco_global
+    gc.collect()
+
 
 def find_eco(game_moves_text):
     clean = re.sub(r'\d+\.+\s*', '', game_moves_text)

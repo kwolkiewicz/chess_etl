@@ -4,10 +4,9 @@ import io
 import pandas as pd
 from pathlib import Path
 import os
-from find_eco import find_eco
+from find_eco import find_eco, init_eco_dict
 from download_file_using_github_action import trigger_github
-from pyspark.sql import SparkSession
-spark = SparkSession.builder.getOrCreate()
+init_eco_dict(spark)
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
      #'White', 'Black',
