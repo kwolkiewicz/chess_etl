@@ -35,7 +35,7 @@ def trigger_github(url, remote_path, use_proxy = True, stream_download=False ):
             if conclusion == 'success':
                 if stream_download:
                     clean_remote_path = remote_path.replace("dbfs:", "")
-                    parts_path = "/Volumes/workspace/default/tmp/parts"
+                    parts_path = "/Volumes/workspace/default/bronze/lichess/parts"
                     os.system(f"cat {parts_path}/* > {clean_remote_path}")
     
                     os.system(f"rm -rf {parts_path}")
