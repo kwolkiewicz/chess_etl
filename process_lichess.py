@@ -2,10 +2,14 @@ import io
 import pandas as pd
 from pathlib import Path
 import os
-from find_eco import find_eco
+from find_eco import find_eco, init_eco_dict
 import re
 import zstandard as zstd
 from download_file_using_github_action import trigger_github
+import time
+from databricks.connect import DatabricksSession
+spark = DatabricksSession.builder.getOrCreate()
+init_eco_dict(spark)
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
     'White', 'Black', 
@@ -15,7 +19,7 @@ ALL_COLUMNS = [
     #'BlackRatingDiff',
     #'ECO', 'Opening',
     'TimeControl', 
-    'Termination'
+    'Termination',
     #, 'time_class',
     'Moves'
     ,'BlackTitle', 'WhiteTitle' ,
@@ -34,7 +38,9 @@ WORKSPACE_PATH = Path("/Volumes/workspace/default")
 LICHESS_METADATA = WORKSPACE_PATH / "metadata" / "processed_lichess.csv"
 SILVER = 'default.silver_lichess'
 BRONZE = WORKSPACE_PATH / 'bronze' / "lichess"
-BATCH_SIZE = 100000
+BATCH_SIZE = 200_000
+
+
 def parse_game(stream): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
     num_spaces = 0
@@ -67,14 +73,32 @@ def parse_game(stream):
         return result
     return None
 def save_to_silver_delta(games_list):
-    if games_list:
-        df_games = pd.DataFrame(games_list)
-        df_games['year'] = df_games['Date'].str[:4].astype(int)
-        df_games['month'] = df_games['Date'].str[5:7].astype(int)
-        df_games['day'] = df_games['Date'].str[8:10].astype(int)
-        spark_df = spark.createDataFrame(df_games)
-        spark_df.write.format('delta').mode('append').partitionBy('year', 'month', 'day').saveAsTable(SILVER)
+    global spark
+    
+    for attempt in range(5):
+        try:
+            if games_list:
+                df_games = pd.DataFrame(games_list)
+                df_games['year'] = df_games['Date'].str[:4].astype(int)
+                df_games['month'] = df_games['Date'].str[5:7].astype(int)
+                df_games['day'] = df_games['Date'].str[8:10].astype(int)
+                spark_df = spark.createDataFrame(df_games)
+                if not spark.catalog.tableExists(SILVER):
+                    spark_df.write.format('delta').partitionBy('year', 'month', 'day').saveAsTable(SILVER)
+                else:
+                    spark_df.createOrReplaceTempView("updates")
+                    spark_df.write.format('delta').mode('append').saveAsTable(SILVER)
+                return
+        except Exception as e:
+            print(f'Error at attempt {attempt + 1}: {e}')
+            spark.stop()
 
+            time.sleep(10 + attempt * 100) 
+            try:
+                spark = DatabricksSession.builder.getOrCreate()
+            except Exception as ex:
+                print(f'Failed to reconnect Spark: {ex}')
+        raise Exception(e)
 # def moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR):
 #     tmp_dir = Path(TMP_DIR)
 #     final_dir = Path(FINAL_DIR)
@@ -91,6 +115,7 @@ def save_to_silver_delta(games_list):
 #                 shutil.move(str(item), str(target))
     
 def process_from_file_id(year, month):
+    
     while True:
         month+=1 
         if month > 12:
@@ -100,6 +125,7 @@ def process_from_file_id(year, month):
             month_str = '0' + str(month)
         else:            
             month_str = str(month)
+        spark.sql(f"DELETE FROM {SILVER} WHERE year = {year} and month = {month}")
         url = f"https://database.lichess.org/standard/lichess_db_standard_rated_{year}-{month_str}.pgn.zst"
         path = BRONZE / f"lichess_db_standard_rated_{year}-{month_str}.pgn.zst"
         if not path.exists():
