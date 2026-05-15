@@ -20,4 +20,4 @@ jobs:
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
           DOWNLOAD_URL: ${{ github.event.client_payload.download_url }}
           TARGET_PATH: ${{ github.event.client_payload.databricks_path }}
-        run: python stream_download_databricks.py
+        run: python databricks/stream_download_databricks.py
