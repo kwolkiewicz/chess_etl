@@ -2,11 +2,10 @@ import io
 import pandas as pd
 from pathlib import Path
 import os
-from inzynier.chess_etl.databricks.find_eco import find_eco, init_eco_dict
+from find_eco import find_eco, init_eco_dict
 import re
 import zstandard as zstd
-from inzynier.chess_etl.databricks.download_file_using_github_action import trigger_github
-import time
+from download_file_using_github_action import trigger_github
 from databricks.connect import DatabricksSession
 spark = DatabricksSession.builder.getOrCreate()
 init_eco_dict(spark)
@@ -37,9 +36,10 @@ WORKSPACE_PATH = Path("/Volumes/workspace/default")
 
 LICHESS_METADATA = WORKSPACE_PATH / "metadata" / "processed_lichess.csv"
 SILVER = 'default.silver_lichess'
+TMP_PATH = WORKSPACE_PATH / "tmp" / "lichess_tmp_file"
 BRONZE = WORKSPACE_PATH / 'bronze' / "lichess"
-BATCH_SIZE = 200_000
-
+BATCH_SIZE = 100_000
+table_schema = None
 
 def parse_game(stream): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
@@ -72,33 +72,19 @@ def parse_game(stream):
         result['ECO_ID'] = find_eco(game)
         return result
     return None
-def save_to_silver_delta(games_list):
-    global spark
+def save_to_silver_delta(games_list, f_out, is_first_batch=False):
     
-    for attempt in range(5):
-        try:
-            if games_list:
-                df_games = pd.DataFrame(games_list)
-                df_games['year'] = df_games['Date'].str[:4].astype(int)
-                df_games['month'] = df_games['Date'].str[5:7].astype(int)
-                df_games['day'] = df_games['Date'].str[8:10].astype(int)
-                spark_df = spark.createDataFrame(df_games)
-                if not spark.catalog.tableExists(SILVER):
-                    spark_df.write.format('delta').partitionBy('year', 'month', 'day').saveAsTable(SILVER)
-                else:
-                    spark_df.createOrReplaceTempView("updates")
-                    spark_df.write.format('delta').mode('append').saveAsTable(SILVER)
-                return
-        except Exception as e:
-            print(f'Error at attempt {attempt + 1}: {e}')
-            spark.stop()
-
-            time.sleep(10 + attempt * 100) 
-            try:
-                spark = DatabricksSession.builder.getOrCreate()
-            except Exception as ex:
-                print(f'Failed to reconnect Spark: {ex}')
-    raise Exception(e)
+    if games_list:
+        df_games = pd.DataFrame(games_list)
+        df_games['year'] = df_games['Date'].str[:4].astype(int)
+        df_games['month'] = df_games['Date'].str[5:7].astype(int)
+        df_games['day'] = df_games['Date'].str[8:10].astype(int)
+        #path = TMP_PATH / f'lichess_games_{file_name}.parquet'
+        if is_first_batch:
+            global table_schema
+            table_schema = spark.createDataFrame(df_games).schema
+        f_out.write(df_games.to_csv(index=False, header=is_first_batch))
+    
 # def moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR):
 #     tmp_dir = Path(TMP_DIR)
 #     final_dir = Path(FINAL_DIR)
@@ -116,7 +102,8 @@ def save_to_silver_delta(games_list):
     
 def process_from_file_id(year, month):
     
-    while True:
+    while True:        
+        os.makedirs(TMP_PATH, exist_ok=True)
         month+=1 
         if month > 12:
             month = 1
@@ -125,7 +112,8 @@ def process_from_file_id(year, month):
             month_str = '0' + str(month)
         else:            
             month_str = str(month)
-        spark.sql(f"DELETE FROM {SILVER} WHERE year = {year} and month = {month}")
+        if spark.catalog.tableExists(SILVER):
+            spark.sql(f"DELETE FROM {SILVER} WHERE year = {year} and month = {month}")
         url = f"https://database.lichess.org/standard/lichess_db_standard_rated_{year}-{month_str}.pgn.zst"
         path = BRONZE / f"lichess_db_standard_rated_{year}-{month_str}.pgn.zst"
         if not path.exists():
@@ -142,23 +130,29 @@ def process_from_file_id(year, month):
                 stream = io.TextIOWrapper(reader, encoding='utf-8')
                 games_list = []
                 counter = 0
-                while True:
-                    res =parse_game(stream)
-                    if res is not None:
-                        games_list.append(res)
-                        counter += 1
-                        if counter % BATCH_SIZE == 0:
-                            #print(games_list)
-                            print(f"Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}")
-                            save_to_silver_delta(games_list)
-                            games_list = []
-                    if res is None:
-                        break
+                first_write = True
+                with open(TMP_PATH / f'lichess_games_{year}_{month_str}.csv', 'w') as f_out:
+                    while True:
+                        res =parse_game(stream)
+                        if res is not None:
+                            games_list.append(res)
+                            counter += 1
+                            if counter % BATCH_SIZE == 0:
+                                #print(games_list)
+                                print(f"Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}")
+                                save_to_silver_delta(games_list, f_out, is_first_batch= first_write)
+                                first_write = False
+                                games_list = []
+                        if res is None:
+                            break
 
-            if games_list:
-                save_to_silver_delta(games_list)
-            
-            #moves_files_from_tmp_to_final(path, SILVER)
+                    if games_list:
+                        save_to_silver_delta(games_list, f_out, is_first_batch=first_write)
+                    print(f'Finished transforming data for {year}-{month_str}. Total games processed: {counter}')
+
+            spark.read.format('csv').option('header', 'true').schema(table_schema).\
+            load(str(TMP_PATH / f'lichess_games_{year}_{month_str}.csv')).\
+            write.format('delta').mode('append').partitionBy('year', 'month', 'day').saveAsTable(SILVER)
             checkpoint_df = pd.DataFrame({'year': [year], 'month': [month]})
             stash_lichess_history_file = pd.read_csv(LICHESS_METADATA)
             checkpoint_df = pd.concat([stash_lichess_history_file,checkpoint_df], ignore_index = True)
@@ -166,6 +160,7 @@ def process_from_file_id(year, month):
                 LICHESS_METADATA, 
                 index=False,
             )
+            dbutils.fs.rm(str(TMP_PATH), True)
 dbutils.fs.mkdirs(str(BRONZE))
 os.makedirs(LICHESS_METADATA.parent, exist_ok=True)
 if not LICHESS_METADATA.exists() or pd.read_csv(LICHESS_METADATA).shape[0]<1:

@@ -1,8 +1,8 @@
 import os
 import time
-from dotenv import load_dotenv
+from dotenv import find_dotenv, load_dotenv
 import requests, json
-load_dotenv()
+load_dotenv(find_dotenv())
 token = os.getenv("GITHUB_TOKEN")
 def trigger_github(url, remote_path, use_proxy = True, stream_download=False ):
     github_download_url = "https://api.github.com/repos/toniejatoty/chess_etl/dispatches"
