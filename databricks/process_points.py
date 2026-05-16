@@ -72,12 +72,12 @@ def download_twic_points(month,year,tempos_after_checkpoint):
                 with z.open(z.namelist()[0]) as f:
                     df_fide = pd.read_fwf(f)
                     update_master_player_database(df_fide)
-                    points_df_twic=pd.concat([points_df_twic, pd.DataFrame({
+                    points_df_twic= pd.DataFrame({
                     'fide_id': df_fide["ID Number"],
                     'Rating': df_fide[col_name],
                     'year':year,
                     'month': month,
-                    'Tempo': tempo})], ignore_index=True)
+                    'Tempo': tempo})
         
             
             if points_df_twic.empty:
