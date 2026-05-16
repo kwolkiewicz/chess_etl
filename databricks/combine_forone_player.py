@@ -28,8 +28,6 @@ TMP_PATH = WORKSPACE_PATH / "tmp" / "tmp_file"
 #UTCTime, WhiteElo, BlackElo, WhiteRatingDiff, BlackRatingDiff,
 #  Variant, TimeControl, Eco, Termination
 
-
-
 def parse_game_chesscom(stream,stream_time, stream_rated, stream_rules, stream_fen):
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
     num_spaces = 0
@@ -73,57 +71,6 @@ def parse_game_chesscom(stream,stream_time, stream_rated, stream_rules, stream_f
         result['Source'] = 'chesscom'
         return result
     return None
-
-def parse_game_lichess(stream, source): 
-    result: dict[str, str | int | None] = {col: None for col in ALL_COLUMNS}
-    game_moves = []
-    variant_flag = True
-    is_rated = True 
-
-
-    line = stream.readline()
-    while line and not line.strip():
-        line = stream.readline()
-    
-    if not line: return None  
-
-
-    while line and line.startswith('['):
-        match = re.search(r'\[(\w+)\s+"(.*?)"\]', line)
-        if match:
-            key, content = match.groups()
-
-            if key in ALL_COLUMNS:
-                result[key] = content
-            elif key == 'Variant' and content != 'Standard':
-                variant_flag = False
-            if key == 'Event' and 'casual' in content:
-                is_rated = False 
-        line = stream.readline()
-
-
-    while line and not line.strip():
-        line = stream.readline()
-
-    while line and line.strip():
-
-        clean = re.sub(r'\{.*?\}|\d+\.\.\.', '', line)
-        game_moves.append(clean)
-        line = stream.readline()
-
-    if not variant_flag:
-        return {col: None for col in ALL_COLUMNS}
-
-    full_moves = " ".join(game_moves).replace('\n', ' ').strip()
-    result['Moves'] = re.sub(r'\s+', ' ', full_moves)
-    result['ECO_ID'] = find_eco(result['Moves'])
-    result['Source'] = source
-    event_val = str(result.get('Event') or "")
-    event_parts = event_val.split(' ')
-    result['time_class'] = event_parts[1]  
-    if not is_rated: return {col: None for col in ALL_COLUMNS}
-
-    return result
 
 def create_chesscom_rating_history(username, df_chesscom):
     points_df=pd.DataFrame(columns = ['PlayerID', 'Rating', 'Date', 'Tempo'])
@@ -182,32 +129,31 @@ def find_games_by_chesscom_username(username):
 
 def create_lichess_rating_history(games, username):
     games_with_color = games.withColumn('user_rating', F.when(F.col('White') == username, F.col('WhiteElo')).when(F.col('Black') == username, F.col('BlackElo')))
-    result = games_with_color.groupBy('Date').agg({'user_rating': 'mean'}).orderBy('Date')
+    split_time_control = F.split(F.col('TimeControl'), r'\+')
+    base_sec = split_time_control.getItem(0)
+    increment_sec = split_time_control.getItem(1)
+    total_time_sec = base_sec + 40 * increment_sec
+    games_with_tempo = games_with_color.withColumn('Tempo', 
+                            F.when(total_time_sec <180, F.lit('Bullet')).
+                            when(total_time_sec <480, F.lit('Blitz')).
+                            when(total_time_sec <1500, F.lit('Rapid')).
+                            otherwise(F.lit('Classical')))
+    result = games_with_tempo.groupBy('Date', 'Tempo').agg(F.mean('user_rating').alias('Rating')).\
+    withColumn('Source', F.lit('lichess')).orderBy('Date')
+    
     return result
 def find_games_by_lichess_username(username):
-
-    path = WORKSPACE_PATH / "data_warehouse" / "lichess"
-
-    df = spark.read.format("parquet").load(path)
-    games = df.filter((F.col('White') == username) | (F.col('Black') == username))
+    TABLE_NAME = "default.silver_lichess"
+    games = spark.table(TABLE_NAME).filter((F.col('White') == username) | (F.col('Black') == username))
     
     ratings = create_lichess_rating_history(games, username)
-    
     return games.toPandas(), ratings.toPandas()
 
 def get_player_full_profile_fide(fide_id):
-
-    points_dir = WORKSPACE_PATH / "data_warehouse" / "points"
-    #master_path = BASE_DIR / 'data_warehouse' / 'players' / 'players_master.parquet'
     
-    if not points_dir.exists():
-        return pd.DataFrame()
-
-
-    df_ratings = pd.read_parquet(points_dir, engine='pyarrow')
-    
-    player_history = df_ratings[df_ratings['fide_id'] == int(fide_id)].copy()
-    
+    TABLE_NAME = "default.silver_points"
+    player_history_spark = spark.table(TABLE_NAME).filter(F.col('fide_id') == fide_id)
+    player_history = player_history_spark.toPandas()
     if player_history.empty:
         print(f"⚠️ No rating history found for ID: {fide_id}")
         return pd.DataFrame()
@@ -228,20 +174,11 @@ def get_player_full_profile_fide(fide_id):
     return player_history
 
 def find_games_by_fide_id(fide_id):
-    twic_dir = WORKSPACE_PATH / "data_warehouse" / "twic"
-    
-    if not twic_dir.exists():
-        print("TWIC database folder does not exist!")
-        return pd.DataFrame()
-
+    TABLE_NAME = "default.silver_twic"
     print(f"Searching database for FIDE ID: {fide_id}...")
-    df = pd.read_parquet(twic_dir, engine='pyarrow')
-    df = df.drop(columns=['year', 'month', 'day'])
-
-    fide_id_str = str(fide_id)
-
-    player_games = df[(df['White'] == fide_id_str) | 
-        (df['Black'] == fide_id_str)].copy()
+    spark_df = spark.table(TABLE_NAME).filter((F.col('White') == fide_id) | (F.col('Black') == fide_id))
+    player_games = spark_df.toPandas()
+    player_games = player_games.drop(columns=['year', 'month', 'day'])
     player_games['Source'] = 'fide'
 
     return player_games
@@ -286,5 +223,5 @@ fide_id = 2016192#1503014
 # print(f'df_games: {df_games}')
 # df_twic_weather = fetch_weather_data(df_twic_games, "Warsaw")
 # print(df_twic_weather)
-games, points = get_player_info(chesscom_username='toniejatoty', fide_id=2016192)
+games, points = get_player_info(lichess_username='toniejatoty', chesscom_username='toniejatoty', fide_id=2016192)
 print(points)
