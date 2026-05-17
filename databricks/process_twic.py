@@ -4,8 +4,8 @@ import io
 import pandas as pd
 from pathlib import Path
 import os
-from inzynier.chess_etl.databricks.find_eco import find_eco, init_eco_dict
-from inzynier.chess_etl.databricks.download_file_using_github_action import trigger_github
+from find_eco import find_eco, init_eco_dict
+from download_file_using_github_action import trigger_github
 init_eco_dict(spark)
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
