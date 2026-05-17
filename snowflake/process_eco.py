@@ -4,6 +4,7 @@ BRONZE = "@INZYNIERKA.BRONZE.ECO/eco.parquet"
 exists = False
 session = get_active_session()
 session.sql("USE DATABASE INZYNIERKA").collect()
+session.sql("CREATE SCHEMA IF NOT EXISTS INZYNIERKA.SILVER").collect()
 session.sql("USE SCHEMA BRONZE").collect()
 try:
     session.table(SILVER).limit(1).collect()
@@ -12,9 +13,16 @@ except Exception as e:
     exists = False
 
 if not exists:
-    df_snowpark_raw = session.read.parquet(BRONZE)
-    df_snowpark_filtered = df_snowpark_raw.select('eco', 'name')
-    df_eco = df_snowpark_filtered.to_pandas()
+    session.sql("CREATE OR REPLACE TEMPORARY FILE FORMAT pqt_format TYPE = PARQUET BINARY_AS_TEXT=FALSE").collect()
+
+    df_snowpark_raw = session.sql(f"""
+            SELECT 
+                $1:"eco"::STRING as "eco",
+                $1:"name"::STRING as "name",
+                $1:"pgn"::STRING as "pgn"
+            FROM {BRONZE} (FILE_FORMAT => pqt_format)
+        """)
+    df_eco = df_snowpark_raw.to_pandas()
     df_eco['pgn_clean'] = (
         df_eco['pgn']
         .str.replace(r'\d+\.+\s*', '', regex=True)
