@@ -1,12 +1,20 @@
-import pandas as pd
-from pathlib import Path
-import os
-BASE_DIR = Path(__file__).resolve().parent
-ECO_DIR = BASE_DIR / "data_warehouse" / "eco"
-ECO_FILE = ECO_DIR / "chess_openings.parquet"
-if not ECO_FILE.exists():
-    os.makedirs(ECO_DIR, exist_ok=True)
-    df_eco = pd.read_parquet("hf://datasets/Lichess/chess-openings/data/train-00000-of-00001.parquet")
+from snowflake.snowpark.context import get_active_session
+SILVER = "INZYNIERKA.SILVER.ECO" 
+BRONZE = "@INZYNIERKA.BRONZE.ECO/eco.parquet"
+exists = False
+session = get_active_session()
+session.sql("USE DATABASE INZYNIERKA").collect()
+session.sql("USE SCHEMA BRONZE").collect()
+try:
+    session.table(SILVER).limit(1).collect()
+    exists = True
+except Exception as e:
+    exists = False
+
+if not exists:
+    df_snowpark_raw = session.read.parquet(BRONZE)
+    df_snowpark_filtered = df_snowpark_raw.select('eco', 'name')
+    df_eco = df_snowpark_filtered.to_pandas()
     df_eco['pgn_clean'] = (
         df_eco['pgn']
         .str.replace(r'\d+\.+\s*', '', regex=True)
@@ -14,9 +22,7 @@ if not ECO_FILE.exists():
     )
     df_eco.insert(0, 'opening_id', range(1, len(df_eco) + 1))
     df_eco = df_eco[['opening_id','eco', 'name','pgn_clean']]
-    
-    df_eco.to_parquet(ECO_FILE, engine='pyarrow', index=False)
-    #print(df_eco.head(2))
-
+    df_snowpark = session.create_dataframe(df_eco)
+    df_snowpark.write.mode('overwrite').save_as_table(SILVER)
 else:
     print("ECO file already exists. Skipping processing.")
