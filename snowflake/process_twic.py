@@ -2,10 +2,8 @@
 import zipfile
 import io
 import pandas as pd
-from pathlib import Path
-import requests
-import os
-from find_eco import find_eco
+from snowflake.snowpark.context import get_active_session
+from snowflake.snowpark.files import SnowflakeFile
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
      #'White', 'Black',
@@ -28,11 +26,14 @@ ALL_COLUMNS = [
     #,'Source',
     'ECO_ID'  
 ]
-BASE_DIR = Path(__file__).resolve().parent
-TWIC_HISTORY_FILE = BASE_DIR / "metadata" / "processed_twic.csv"
-FINAL_DIR = BASE_DIR / "data_warehouse" / "twic"
-TMP_DIR = BASE_DIR / "data_warehouse" /'tmp'/ "twic"
+SILVER = 'INZYNIERKA.SILVER.TWIC'
+BRONZE = '@INZYNIERKA.BRONZE.TWIC'
+CHECKPOINT ='INZYNIERKA.CHECKPOINT.TWIC'
 
+session = get_active_session()
+session.use_database('INZYNIERKA')
+session.use_schema('SILVER')
+session.sql(f"Create schema if not exists INZYNIERKA.CHECKPOINT").collect()
 def parse_game(stream): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
     num_spaces = 0
@@ -65,66 +66,47 @@ def parse_game(stream):
 def process_from_file_id(file_name):
     while True:
         file_name+=1 
-        url = f'https://theweekinchess.com/zips/twic{file_name}g.zip'
-        os.makedirs(TMP_DIR, exist_ok=True)
-        zip_path = TMP_DIR / f'twic{file_name}g.zip'
-        headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
-        }
-        response = requests.get(url, headers=headers, timeout=15)
-        
-        if response.status_code == 200:
-            games_list = []
-            with open(zip_path, 'wb') as f:
-                f.write(response.content)
-            with zipfile.ZipFile(zip_path,'r') as z:
-                for file in z.namelist():
-                    with z.open(file) as f:
-                        stream = io.TextIOWrapper(f, encoding='latin-1')
-                        while True:
-                            res = parse_game(stream)
-                            if res is not None:
-                                games_list.append(res)
-                            if res is None:
-                                break
+        file_path = f'{BRONZE}/{file_name}.zip'
+        games_list = []
+        print(f"Processing file {file_name}...")
+        try:        
+            with SnowflakeFile.open(file_path, 'rb') as f:
+                zip_content = io.BytesIO(f.read())
+                with zipfile.ZipFile(zip_content,'r') as z:
+                    for file in z.namelist():
+                        with z.open(file) as f:
+                            stream = io.TextIOWrapper(f, encoding='latin-1')
+                            while True:
+                                res = parse_game(stream)
+                                if res is not None:
+                                    games_list.append(res)
+                                if res is None:
+                                    break
             if games_list:
                 df_games = pd.DataFrame(games_list)
                 df_games = df_games.rename(columns={'WhiteFideId': 'White', 'BlackFideId': 'Black'})
                 df_games['year'] = df_games['Date'].str[:4].astype(int)
                 df_games['month'] = df_games['Date'].str[5:7].astype(int)
                 df_games['day'] = df_games['Date'].str[8:10].astype(int)
-                df_games.to_parquet(
-                FINAL_DIR,
-                engine='pyarrow',
-                index=False,
-                partition_cols=['year', 'month', 'day']
-                )
-                
-                
+                df_snowpark = session.create_dataframe(df_games)
+                df_snowpark.write.mode('append').save_as_table(SILVER)
                 checkpoint_df = pd.DataFrame({'file_name': [file_name]})
-                checkpoint_df.to_csv(
-                    TWIC_HISTORY_FILE, 
-                    mode='a', 
-                    index=False,
-                    header=False 
-                )
-            os.remove(zip_path)
-        else:
-            print(f"File twic{file_name}g.zip not found. Stopping.")
-            
+                df_snowpark_checkpoint = session.create_dataframe(checkpoint_df)
+                df_snowpark_checkpoint.write.mode('append').save_as_table(CHECKPOINT)
+        except Exception as e:
+            print(f"Error processing file {file_name}: {e}")
+            print(f"Error: {e}")
             return 
 
-
-os.makedirs(TWIC_HISTORY_FILE.parent, exist_ok=True)
-if not TWIC_HISTORY_FILE.exists():
+try:
+    res = session.sql(f'select count(1) from {CHECKPOINT}').collect()
+    if res[0][0] == 0:
+        raise Exception
+    file_name = session.sql(f'select "file_name" from {CHECKPOINT} order by file_name desc limit 1').collect()
+    
+except:
     #file_name = 1528
     file_name = 1635
-    df = pd.DataFrame(columns=['file_name'])
-else:
-    df = pd.read_csv(TWIC_HISTORY_FILE)
-    df = df.sort_values(by=['file_name'], ascending=[False])
-    latest_row = df.iloc[0]
-    file_name = latest_row['file_name']
+    session.sql(f'Create or alter table {CHECKPOINT} (file_name int)')
 
 process_from_file_id(file_name)
