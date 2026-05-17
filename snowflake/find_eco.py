@@ -1,10 +1,10 @@
 import gc
-import pandas as pd
-from pathlib import Path
 import re
-BASE_DIR = Path(__file__).resolve().parent
-ECO_PATH = BASE_DIR / "data_warehouse" /"eco" / "chess_openings.parquet"
-df_eco_global = pd.read_parquet(ECO_PATH)
+from snowflake.snowpark.context import get_active_session
+session = get_active_session()
+SILVER = 'INZYNIERKA.SILVER.ECO'
+df_eco_global = session.table(SILVER).to_pandas()
+df_eco_global.columns = [col.lower() for col in df_eco_global.columns]
 ECO_DICT = dict(zip(df_eco_global['pgn_clean'], df_eco_global['opening_id']))
 MAX_ECO_MOVES = df_eco_global['pgn_clean'].str.split().str.len().max()
 del df_eco_global
