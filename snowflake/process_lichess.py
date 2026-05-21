@@ -1,23 +1,20 @@
 import io
-import shutil
 import pandas as pd
-from pathlib import Path
-import requests
-import os
-from find_eco import find_eco
 import re
+%pip install zstandard
 import zstandard as zstd
-import typing
+from snowflake.snowpark.context import get_active_session
+from snowflake.snowpark.files import SnowflakeFile
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
-     #'White', 'Black', 
+    'White', 'Black', 
     'Result', 
-    #'UTCDate', 'UTCTime', 
+    'UTCDate', 'UTCTime', 
     'WhiteElo', 'BlackElo', #'WhiteRatingDiff', 
     #'BlackRatingDiff',
     #'ECO', 'Opening',
     'TimeControl', 
-    'Termination'
+    'Termination',
     #, 'time_class',
     'Moves'
     ,'BlackTitle', 'WhiteTitle' ,
@@ -31,12 +28,17 @@ ALL_COLUMNS = [
     #,'Source',
     'ECO_ID'  
 ]
-BASE_DIR = Path(__file__).resolve().parent
-LICHESS_HISTORY_FILE = BASE_DIR / "metadata" / "processed_lichess.csv"
-TMP_DIR = Path(r"E:\tmp") #BASE_DIR / "tmp"
-FINAL_DIR = Path(r"E:\Nowy folder") #BASE_DIR / "data_warehouse" / "lichess"
-TMP_FILE = TMP_DIR / "lichess_temp.pgn.zst"
-BATCH_SIZE = 100000
+SILVER = 'INZYNIERKA.SILVER.LICHESS'
+BRONZE = '@INZYNIERKA.BRONZE.LICHESS'
+CHECKPOINT ='INZYNIERKA.CHECKPOINT.LICHESS'
+TMP_SILVER = f"{SILVER}_TMP"
+BATCH_SIZE = 1_000_000
+
+session = get_active_session()
+session.use_database('INZYNIERKA')
+session.use_schema('SILVER')
+session.sql(f"Create schema if not exists INZYNIERKA.CHECKPOINT").collect()
+
 def parse_game(stream): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
     num_spaces = 0
@@ -68,35 +70,37 @@ def parse_game(stream):
         result['ECO_ID'] = find_eco(game)
         return result
     return None
-def save_to_parquet(games_list, output_dir):
+def save_to_silver(games_list):
+    
     if games_list:
         df_games = pd.DataFrame(games_list)
         df_games['year'] = df_games['Date'].str[:4].astype(int)
         df_games['month'] = df_games['Date'].str[5:7].astype(int)
         df_games['day'] = df_games['Date'].str[8:10].astype(int)
-        df_games.to_parquet(
-        output_dir,
-        engine='pyarrow',
-        index=False,
-        partition_cols=['year', 'month', 'day']
-        )
-def moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR):
-    tmp_dir = Path(TMP_DIR)
-    final_dir = Path(FINAL_DIR)
+        #path = TMP_PATH / f'lichess_games_{file_name}.parquet'
+        df_games['BlackTitle'] = df_games['BlackTitle'].fillna('NULL').astype(str)
+        df_games['WhiteTitle'] = df_games['WhiteTitle'].fillna('NULL').astype(str)
+        df_games_snowpark = session.create_dataframe(df_games)
+    
+        df_games_snowpark.write.mode('append').save_as_table(TMP_SILVER, table_type = 'temporary')
+    
+# def moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR):
+#     tmp_dir = Path(TMP_DIR)
+#     final_dir = Path(FINAL_DIR)
 
-    for item in tmp_dir.iterdir():
-        if item.is_dir():
-            target = final_dir / item.name
+#     for item in tmp_dir.iterdir():
+#         if item.is_dir():
+#             target = final_dir / item.name
             
-            if target.exists():
-                for subitem in item.iterdir():
-                    shutil.move(str(subitem), str(target / subitem.name))
-                item.rmdir()
-            else:
-                shutil.move(str(item), str(target))
+#             if target.exists():
+#                 for subitem in item.iterdir():
+#                     shutil.move(str(subitem), str(target / subitem.name))
+#                 item.rmdir()
+#             else:
+#                 shutil.move(str(item), str(target))
     
 def process_from_file_id(year, month):
-    while True:
+    while True:        
         month+=1 
         if month > 12:
             month = 1
@@ -105,22 +109,19 @@ def process_from_file_id(year, month):
             month_str = '0' + str(month)
         else:            
             month_str = str(month)
-        url = f"https://database.lichess.org/standard/lichess_db_standard_rated_{year}-{month_str}.pgn.zst"
-        os.makedirs(FINAL_DIR, exist_ok=True)
-        with requests.get(url, stream=True, timeout=30) as r:
-            if r.status_code == 200:
-                with open(TMP_FILE, 'wb') as f:
-                    downloaded = 0
-                    for chunk in r.iter_content(chunk_size=8192 * 1024):
-                        f.write(chunk)
-                        downloaded += len(chunk)
-                        print(f"Downloaded: {downloaded / (1024**3):.2f} GB", end='\r')
-            else:
-                print(f"File lichess_db_standard_rated_{year}-{month_str}.pgn.zst not found. Stopping.")             
-                return 
+        print(f"Processing file for Year: {year}, Month: {month}...")
+        
+        path = f"{BRONZE}/lichess_db_standard_rated_{year}-{month_str}.pgn.zst"
+        try:
+            files_list = session.sql(f"list {path}").collect()
+            if len(files_list) == 0:
+                print(f'File for Year: {year}, Month: {month} not found. Stopping.')
+                break
+        except:
+            print(f'File for Year: {year}, Month: {month} not found. Stopping.')
+            break
 
-        with open(TMP_FILE, 'rb') as f:
-
+        with SnowflakeFile.open(path, 'rb') as f:
             dctx = zstd.ZstdDecompressor()
             with dctx.stream_reader(f) as reader:
                 stream = io.TextIOWrapper(reader, encoding='utf-8')
@@ -134,41 +135,37 @@ def process_from_file_id(year, month):
                         if counter % BATCH_SIZE == 0:
                             #print(games_list)
                             print(f"Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}")
-                            save_to_parquet(games_list, TMP_DIR)
+                            save_to_silver(games_list)
                             games_list = []
                     if res is None:
                         break
 
-
-            if games_list:
-                save_to_parquet(games_list, TMP_DIR)
-            
-            moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR)
+                if games_list:
+                    save_to_silver(games_list)
+            print(f'Finished transforming data for {year}-{month_str}. Total games processed: {counter}')
+            try:
+                session.sql(f"DELETE FROM {SILVER} WHERE \"year\" = {year} AND \"month\" = {month}").collect() 
+            except Exception as e:
+                print(f"Error during delete step: {e}")
+            df_to_save = session.table(TMP_SILVER)
+            df_to_save.write.mode('append').save_as_table(SILVER)
             checkpoint_df = pd.DataFrame({'year': [year], 'month': [month]})
-            checkpoint_df.to_csv(
-                LICHESS_HISTORY_FILE, 
-                mode='a', 
-                index=False,
-                header=False 
-            )
-            os.remove(TMP_FILE)
+            df_snowpark_checkpoint = session.create_dataframe(checkpoint_df)
+            df_snowpark_checkpoint.write.mode('append').save_as_table(CHECKPOINT)
+            session.sql(f"DROP TABLE IF EXISTS {TMP_SILVER}").collect()
 
-os.makedirs(LICHESS_HISTORY_FILE.parent, exist_ok=True)
-if not LICHESS_HISTORY_FILE.exists():
-    year = 2020
-    month = 12
-    df = pd.DataFrame(columns=['year', 'month'])
-    df.to_csv(LICHESS_HISTORY_FILE, index=False)
-else:
-    df = pd.read_csv(LICHESS_HISTORY_FILE)
-    if df.empty:
-        year = 2020
-        month = 12
-    else:
-        df = df.sort_values(by=['year', 'month'], ascending=[False, False])
-        latest_row = df.iloc[0]
-        year = latest_row['year']
-        month = latest_row['month']
+try:
+    res = session.sql(f'select count(1) from {CHECKPOINT}').collect()
+    if res[0][0]<1:
+        raise Exception()
+    res = session.sql(f"select * from {CHECKPOINT} order by year desc, month desc limit 3").collect()
+    latest_row = res[0]
+    year = latest_row['year']
+    month = latest_row['month']
+except:
+    year = 2026
+    month = 2
+    session.sql(f'Create or alter table {CHECKPOINT} (year int, month int)').collect()
 
 process_from_file_id(year, month)
 
