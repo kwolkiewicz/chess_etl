@@ -111,7 +111,7 @@ except:
     latest_year = 2024
     latest_month = 3
     tempos = ['rapid', 'blitz', 'standard']
-    session.sql(f'Create or alter table {METADATA} (YEAR int, MONTH int, TEMPO string)')
+    session.sql(f'Create or alter table {METADATA} (YEAR int, MONTH int, TEMPO string)').collect()
 print(f"Latest checkpoint - Year: {latest_year}, Month: {latest_month}, Tempos: {tempos}")
 process_twic(latest_month, latest_year, tempos)
 # df = pd.concat([df, df_to_save], ignore_index=True)

@@ -45,6 +45,10 @@ except:
     tempos = TEMPOS.copy()
 try:
     while True:
+        last_month +=1
+        if last_month == 13:
+            last_month = 1
+            last_year +=1
         if len(tempos) !=0 :
             for tempo in tempos:
                 print(f"Trying to download file year = {last_year}, month = {last_month}, tempo = {tempo}...")
@@ -55,10 +59,7 @@ try:
                 content = io.BytesIO(response.content)
                 session.file.put_stream(content, f'{BRONZE}/{tempo}_{month_name}{str(last_year)[2:]}frl.zip', auto_compress=False)
         tempos = TEMPOS.copy()
-        last_month +=1
-        if last_month == 13:
-            last_month = 1
-            last_year +=1
+
 except Exception as e:
     print(f"Error occurred: {e}")
     print(f'File year = {last_year}, month = {last_month}, tempo = {tempo} not found. Stopping.')
