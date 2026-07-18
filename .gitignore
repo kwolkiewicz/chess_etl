@@ -210,3 +210,5 @@ data_warehouse/*
 metadata/*
 powerbi/*
 .databricks/
+local/data_warehouse
+local/metadata
