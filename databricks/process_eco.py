@@ -5,6 +5,7 @@ import os
 
 BRONZE = Path("/Volumes/workspace/default/bronze/eco")
 SILVER = 'default.silver_eco'
+spark.sql("CREATE VOLUME IF NOT EXISTS workspace.default.bronze")
 if not spark.catalog.tableExists(SILVER):
     os.makedirs(BRONZE, exist_ok=True)
     if not (BRONZE / "eco.parquet").exists():
