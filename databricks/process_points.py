@@ -12,6 +12,7 @@ METADATA = WORKSPACE_PATH / "metadata" / "processed_points.csv"
 BRONZE = WORKSPACE_PATH / 'bronze' / "points"
 SILVER_POINTS = 'default.silver_points'
 SILVER_PLAYERS = 'default.silver_players'
+spark.sql("CREATE VOLUME IF NOT EXISTS workspace.default.metadata")
 def update_master_player_database(new_month_df):
     new_players = new_month_df[['ID Number', 'Name', 'Fed', 'Sex', 'Tit', 'B-day']].copy()
     new_players.columns = ['fide_id', 'name', 'federation', 'gender', 'title', 'birth_year']
