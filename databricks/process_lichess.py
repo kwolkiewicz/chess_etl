@@ -39,6 +39,7 @@ SILVER = 'default.silver_lichess'
 TMP_PATH = WORKSPACE_PATH / "tmp" / "lichess_tmp_file"
 BRONZE = WORKSPACE_PATH / 'bronze' / "lichess"
 BATCH_SIZE = 100_000
+spark.sql("CREATE VOLUME IF NOT EXISTS workspace.default.tmp")
 table_schema = None
 
 def parse_game(stream): 
