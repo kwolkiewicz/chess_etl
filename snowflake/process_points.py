@@ -95,24 +95,31 @@ def process_twic(month,year,tempos_after_checkpoint):
             snowflake_checkpoint_df = session.create_dataframe(checkpoint_df)
             snowflake_checkpoint_df.write.mode('append').save_as_table(METADATA)
         tempos_after_checkpoint = None
-try: 
-    res = session.sql(f'select count(1) from {METADATA}').collect()
-    if res[0][0] < 1:
-        raise Exception()
-    res = session.sql(f'select * from {METADATA} order by year desc, month desc limit 3').collect()
-    latest_year = res[0]['YEAR']
-    latest_month = res[0]['MONTH']
-    tempos = []
-    for row in res:
-        if row['YEAR'] == latest_year and row['MONTH'] == latest_month:
-            tempos.append(row['TEMPO'])
-except:
+def main(session):
+    try: 
+        res = session.sql(f'select count(1) from {METADATA}').collect()
+        if res[0][0] < 1:
+            raise Exception()
+        res = session.sql(f'select * from {METADATA} order by year desc, month desc limit 3').collect()
+        latest_year = res[0]['YEAR']
+        latest_month = res[0]['MONTH']
+        tempos = []
+        for row in res:
+            if row['YEAR'] == latest_year and row['MONTH'] == latest_month:
+                tempos.append(row['TEMPO'])
+    except:
 
-    latest_year = 2024
-    latest_month = 3
-    tempos = ['rapid', 'blitz', 'standard']
-    session.sql(f'Create or alter table {METADATA} (YEAR int, MONTH int, TEMPO string)').collect()
-print(f"Latest checkpoint - Year: {latest_year}, Month: {latest_month}, Tempos: {tempos}")
-process_twic(latest_month, latest_year, tempos)
-# df = pd.concat([df, df_to_save], ignore_index=True)
-# df.to_csv(TWIC_HISTORY_FILE, index=False)
+        latest_year = 2024
+        latest_month = 3
+        tempos = ['rapid', 'blitz', 'standard']
+        session.sql(f'Create or alter table {METADATA} (YEAR int, MONTH int, TEMPO string)').collect()
+    print(f"Latest checkpoint - Year: {latest_year}, Month: {latest_month}, Tempos: {tempos}")
+
+    try:
+        process_twic(latest_month, latest_year, tempos)
+    except Exception as e:
+        return e
+    return 'success'
+    # df = pd.concat([df, df_to_save], ignore_index=True)
+    # df.to_csv(TWIC_HISTORY_FILE, index=False)
+    
