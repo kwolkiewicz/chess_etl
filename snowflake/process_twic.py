@@ -1,9 +1,11 @@
 #parse games
+import logging
 import zipfile
 import io
 import pandas as pd
 from snowflake.snowpark.context import get_active_session
 from snowflake.snowpark.files import SnowflakeFile
+import find_eco
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
      #'White', 'Black',
@@ -30,10 +32,10 @@ SILVER = 'INZYNIERKA.SILVER.TWIC'
 BRONZE = '@INZYNIERKA.BRONZE.TWIC'
 CHECKPOINT ='INZYNIERKA.CHECKPOINT.TWIC'
 
-session = get_active_session()
-session.use_database('INZYNIERKA')
-session.use_schema('SILVER')
-session.sql(f"Create schema if not exists INZYNIERKA.CHECKPOINT").collect()
+#session = get_active_session()
+#session.use_database('INZYNIERKA')
+#session.use_schema('SILVER')
+
 def parse_game(stream): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
     num_spaces = 0
@@ -56,21 +58,23 @@ def parse_game(stream):
             num_spaces = num_spaces + 1
         if num_spaces == 2:
             result['Moves'] = game
-            result['ECO_ID'] = find_eco(game)     
+            result['ECO_ID'] = find_eco.find_eco(game)     
             return result
     if result != {col: None for col in ALL_COLUMNS}:
         result['Moves'] = game
-        result['ECO_ID'] = find_eco(game)
+        result['ECO_ID'] = find_eco.find_eco(game)
         return result
     return None
-def process_from_file_id(file_name):
+def process_from_file_id(file_name,session):
     while True:
+        session.sql("BEGIN TRANSACTION").collect()
         file_name+=1 
         file_path = f'{BRONZE}/{file_name}.zip'
         games_list = []
-        print(f"Processing file {file_name}...")
+        logging.info(f"Processing file {file_name}...")
         try:        
-            with SnowflakeFile.open(file_path, 'rb') as f:
+            with session.file.get_stream(file_path) as f:
+            #with SnowflakeFile.open(file_path, 'rb') as f:
                 zip_content = io.BytesIO(f.read())
                 with zipfile.ZipFile(zip_content,'r') as z:
                     for file in z.namelist():
@@ -94,19 +98,29 @@ def process_from_file_id(file_name):
                 df_snowpark_checkpoint = session.create_dataframe(checkpoint_df)
                 df_snowpark_checkpoint.write.mode('append').save_as_table(CHECKPOINT)
         except Exception as e:
-            print(f"Error processing file {file_name}: {e}")
-            print(f"Error: {e}")
+            session.sql("ROLLBACK").collect()
+            logging.error(f"Error processing file {file_name}: {e}")
+            logging.error(f"Error: {e}")
             return 
+        session.sql("COMMIT").collect()
+def main(session):
+    try:
+        session.sql(f"Create schema if not exists INZYNIERKA.CHECKPOINT").collect()
+        res = session.sql(f'select count(1) from {CHECKPOINT}').collect()
+        if res[0][0] == 0:
+            raise Exception
+        file_name = session.sql(f'select "file_name" from {CHECKPOINT} order by file_name desc limit 1').collect()
+        
+    except:
+        #file_name = 1528
+        file_name = 1635
 
-try:
-    res = session.sql(f'select count(1) from {CHECKPOINT}').collect()
-    if res[0][0] == 0:
-        raise Exception
-    file_name = session.sql(f'select "file_name" from {CHECKPOINT} order by file_name desc limit 1').collect()
+        session.sql(f'Create or alter table {CHECKPOINT} (file_name int)').collect()
+    try:
+        find_eco.init_eco_dict(session)
+        process_from_file_id(file_name, session)
+        
+    except Exception as e:
+        logging.error(f"Error occurred: {e}")
+        
     
-except:
-    #file_name = 1528
-    file_name = 1635
-    session.sql(f'Create or alter table {CHECKPOINT} (file_name int)')
-
-process_from_file_id(file_name)

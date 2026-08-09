@@ -1,6 +1,5 @@
 from snowflake.snowpark import Session
 import io
-import requests
 from dotenv import load_dotenv
 import os
 import pandas as pd

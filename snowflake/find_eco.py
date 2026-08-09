@@ -1,14 +1,16 @@
 import gc
 import re
-from snowflake.snowpark.context import get_active_session
-session = get_active_session()
-SILVER = 'INZYNIERKA.SILVER.ECO'
-df_eco_global = session.table(SILVER).to_pandas()
-df_eco_global.columns = [col.lower() for col in df_eco_global.columns]
-ECO_DICT = dict(zip(df_eco_global['pgn_clean'], df_eco_global['opening_id']))
-MAX_ECO_MOVES = df_eco_global['pgn_clean'].str.split().str.len().max()
-del df_eco_global
-gc.collect()
+ECO_DICT = None
+MAX_ECO_MOVES = 0
+def init_eco_dict(session):
+    SILVER = 'INZYNIERKA.SILVER.ECO'
+    df_eco_global = session.table(SILVER).to_pandas()
+    df_eco_global.columns = [col.lower() for col in df_eco_global.columns]
+    global ECO_DICT, MAX_ECO_MOVES
+    ECO_DICT = dict(zip(df_eco_global['pgn_clean'], df_eco_global['opening_id']))
+    MAX_ECO_MOVES = df_eco_global['pgn_clean'].str.split().str.len().max()
+    del df_eco_global
+    gc.collect()
 
 def find_eco(game_moves_text):
     clean = re.sub(r'\d+\.+\s*', '', game_moves_text)
