@@ -1,6 +1,7 @@
 from snowflake.snowpark import Session
 import tempfile
 import requests
+from tqdm import tqdm
 from dotenv import load_dotenv
 import os
 BRONZE = '@INZYNIERKA.BRONZE.LICHESS'
@@ -39,15 +40,17 @@ try:
             month_str = '0' + month_str
         print(f"Trying to download file for Year: {year}, Month: {month}...")
         url = f"https://database.lichess.org/standard/lichess_db_standard_rated_{year}-{month_str}.pgn.zst"
-        local_path = os.path.join(tempfile.gettempdir(), f'lichess_db_standard_rated_{year}-{month_str}.pgn.zst')
+        local_path = os. path.join(tempfile.gettempdir(), f'lichess_db_standard_rated_{year}-{month_str}.pgn.zst')
         response = requests.get(url, stream = True, timeout = 30)
         response.raise_for_status()
-        with open(local_path, 'wb') as f:
+        total_size = int(response.headers['content-length'])
+        with open(local_path, 'wb') as f, tqdm(total=total_size, unit='B', unit_scale = True, desc=f'Downloading {year}-{month_str}',unit_divisor = 1024) as bar:
             for chunk in response.iter_content(chunk_size = CHUNKSIZE):
                 if chunk:
                     f.write(chunk)
+                    bar.update(len(chunk))
         print(f'Downloaded file for Year: {year}, Month: {month}. Uploading to Snowflake...')
-        session.file.put(local_path, f'{BRONZE}/lichess_db_standard_rated_{year}-{month_str}.pgn.zst', auto_compress=False)
+        session.file.put(local_path, f'{BRONZE}', auto_compress=False)
         print(f'Uploaded file for Year: {year}, Month: {month} to Snowflake. Removing local file...')
         os.remove(local_path)
 except Exception as e:

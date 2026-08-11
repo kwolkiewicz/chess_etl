@@ -1,9 +1,11 @@
 import io
 import pandas as pd
 import re
-%pip install zstandard
+import logging
+import find_eco
+#%pip install zstandard
+import traceback
 import zstandard as zstd
-from snowflake.snowpark.context import get_active_session
 from snowflake.snowpark.files import SnowflakeFile
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
@@ -34,10 +36,8 @@ CHECKPOINT ='INZYNIERKA.CHECKPOINT.LICHESS'
 TMP_SILVER = f"{SILVER}_TMP"
 BATCH_SIZE = 1_000_000
 
-session = get_active_session()
-session.use_database('INZYNIERKA')
-session.use_schema('SILVER')
-session.sql(f"Create schema if not exists INZYNIERKA.CHECKPOINT").collect()
+# session.use_database('INZYNIERKA')
+# session.use_schema('SILVER')
 
 def parse_game(stream): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
@@ -63,14 +63,14 @@ def parse_game(stream):
             num_spaces = num_spaces + 1
         if num_spaces == 2:
             result['Moves'] = game
-            result['ECO_ID'] = find_eco(game)     
+            result['ECO_ID'] = find_eco.find_eco(game)     
             return result
     if result != {col: None for col in ALL_COLUMNS}:
         result['Moves'] = game
-        result['ECO_ID'] = find_eco(game)
+        result['ECO_ID'] = find_eco.find_eco(game)
         return result
     return None
-def save_to_silver(games_list):
+def save_to_silver(games_list,session):
     
     if games_list:
         df_games = pd.DataFrame(games_list)
@@ -82,7 +82,7 @@ def save_to_silver(games_list):
         df_games['WhiteTitle'] = df_games['WhiteTitle'].fillna('NULL').astype(str)
         df_games_snowpark = session.create_dataframe(df_games)
     
-        df_games_snowpark.write.mode('append').save_as_table(TMP_SILVER, table_type = 'temporary')
+        df_games_snowpark.write.mode('append').save_as_table(TMP_SILVER)
     
 # def moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR):
 #     tmp_dir = Path(TMP_DIR)
@@ -99,8 +99,9 @@ def save_to_silver(games_list):
 #             else:
 #                 shutil.move(str(item), str(target))
     
-def process_from_file_id(year, month):
+def process_from_file_id(year, month, session):
     while True:        
+        session.sql(f"DROP TABLE IF EXISTS {TMP_SILVER}").collect()
         month+=1 
         if month > 12:
             month = 1
@@ -109,65 +110,73 @@ def process_from_file_id(year, month):
             month_str = '0' + str(month)
         else:            
             month_str = str(month)
-        print(f"Processing file for Year: {year}, Month: {month}...")
+        logging.info(f"Processing file for Year: {year}, Month: {month}...")
         
         path = f"{BRONZE}/lichess_db_standard_rated_{year}-{month_str}.pgn.zst"
         try:
             files_list = session.sql(f"list {path}").collect()
             if len(files_list) == 0:
-                print(f'File for Year: {year}, Month: {month} not found. Stopping.')
+                logging.warning(f'File for Year: {year}, Month: {month} not found. Stopping.')
                 break
         except:
-            print(f'File for Year: {year}, Month: {month} not found. Stopping.')
+            logging.warning(f'File for Year: {year}, Month: {month} not found. Stopping.')
             break
+        try:
+            session.sql('Begin Transaction').collect()
+            with session.file.get_stream(path) as f:
+                dctx = zstd.ZstdDecompressor()
+                with dctx.stream_reader(f) as reader:
+                    stream = io.TextIOWrapper(reader, encoding='utf-8')
+                    games_list = []
+                    counter = 0
+                    while True:
+                        res =parse_game(stream)
+                        if res is not None:
+                            games_list.append(res)
+                            counter += 1
+                            if counter % BATCH_SIZE == 0:
+                                #print(games_list)
+                                logging.info(f"Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}")
+                                save_to_silver(games_list,session)
+                                games_list = []
+                        if res is None:
+                            break
 
-        with SnowflakeFile.open(path, 'rb') as f:
-            dctx = zstd.ZstdDecompressor()
-            with dctx.stream_reader(f) as reader:
-                stream = io.TextIOWrapper(reader, encoding='utf-8')
-                games_list = []
-                counter = 0
-                while True:
-                    res =parse_game(stream)
-                    if res is not None:
-                        games_list.append(res)
-                        counter += 1
-                        if counter % BATCH_SIZE == 0:
-                            #print(games_list)
-                            print(f"Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}")
-                            save_to_silver(games_list)
-                            games_list = []
-                    if res is None:
-                        break
+                    if games_list:
+                        save_to_silver(games_list,session)
+                logging.info(f'Finished transforming data for {year}-{month_str}. Total games processed: {counter}')
+                try:
+                    session.sql(f"DELETE FROM {SILVER} WHERE \"year\" = {year} AND \"month\" = {month}").collect() 
+                except Exception as e:
+                    logging.error(f"Error during delete step: {e}")
+                df_to_save = session.table(TMP_SILVER)
+                df_to_save.write.mode('append').save_as_table(SILVER)
+                checkpoint_df = pd.DataFrame({'year': [year], 'month': [month]})
+                df_snowpark_checkpoint = session.create_dataframe(checkpoint_df)
+                df_snowpark_checkpoint.write.mode('append').save_as_table(CHECKPOINT)
+                session.sql(f"DROP TABLE IF EXISTS {TMP_SILVER}").collect()
+                session.sql('COMMIT').collect()
+        except Exception as e:
+            logging.error(f"{traceback.format_exc()}")
+            session.sql('ROLLBACK').collect()
+            break
+def main(session):
+    try:
+        find_eco.init_eco_dict(session)
+        session.sql(f"Create schema if not exists INZYNIERKA.CHECKPOINT").collect()
+        res = session.sql(f'select count(1) from {CHECKPOINT}').collect()
+        if res[0][0]<1:
+            raise Exception()
+        res = session.sql(f"select * from {CHECKPOINT} order by year desc, month desc limit 3").collect()
+        latest_row = res[0]
+        year = latest_row['year']
+        month = latest_row['month']
+    except:
+        year = 2026
+        month = 2
+        session.sql(f'Create or alter table {CHECKPOINT} (year int, month int)').collect()
 
-                if games_list:
-                    save_to_silver(games_list)
-            print(f'Finished transforming data for {year}-{month_str}. Total games processed: {counter}')
-            try:
-                session.sql(f"DELETE FROM {SILVER} WHERE \"year\" = {year} AND \"month\" = {month}").collect() 
-            except Exception as e:
-                print(f"Error during delete step: {e}")
-            df_to_save = session.table(TMP_SILVER)
-            df_to_save.write.mode('append').save_as_table(SILVER)
-            checkpoint_df = pd.DataFrame({'year': [year], 'month': [month]})
-            df_snowpark_checkpoint = session.create_dataframe(checkpoint_df)
-            df_snowpark_checkpoint.write.mode('append').save_as_table(CHECKPOINT)
-            session.sql(f"DROP TABLE IF EXISTS {TMP_SILVER}").collect()
+    process_from_file_id(year, month, session)
 
-try:
-    res = session.sql(f'select count(1) from {CHECKPOINT}').collect()
-    if res[0][0]<1:
-        raise Exception()
-    res = session.sql(f"select * from {CHECKPOINT} order by year desc, month desc limit 3").collect()
-    latest_row = res[0]
-    year = latest_row['year']
-    month = latest_row['month']
-except:
-    year = 2026
-    month = 2
-    session.sql(f'Create or alter table {CHECKPOINT} (year int, month int)').collect()
-
-process_from_file_id(year, month)
-
-#df_to_save = pd.concat([df, df_to_save], ignore_index=True)
-#df_to_save.to_csv(LICHESS_HISTORY_FILE, index=False)
+    #df_to_save = pd.concat([df, df_to_save], ignore_index=True)
+    #df_to_save.to_csv(LICHESS_HISTORY_FILE, index=False)
