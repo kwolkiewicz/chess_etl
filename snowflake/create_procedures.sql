@@ -1,14 +1,3 @@
-/*
-select distinct year, month, tempo
-from INZYNIERKA.SILVEr.POINTS
-*/
-/*
-SELECT 
-*
-FROM SNOWFLAKE.TELEMETRY.EVENTS
-WHERE REsource_ATTRIBUTES:"snow.query.id" = '01c64227-0107-5d9e-000f-c5be000eb096'
-ORDER BY start_TIMESTAMP desc;
-*/
 
 use inzynierka;
 CREATE SCHEMA IF NOT EXISTS PROCEDURES_TASKS;
@@ -46,5 +35,27 @@ CREATE OR REPLACE TASK INZYNIERKA.procedures_tasks.TASK_twic
 AS
     CALL INZYNIERKA.procedures_tasks.PROC_twic();
 ALTER TASK INZYNIERKA.PROCEDURES_TASKS.TASK_twic RESUME;
+
+-----------------------------------------------------------------
+CREATE OR REPLACE PROCEDURE INZYNIERKA.procedures_tasks.PROC_LICHESS()
+RETURNS VARCHAR
+LANGUAGE PYTHON
+RUNTIME_VERSION = '3.11'
+PACKAGES = ('snowflake-snowpark-python', 'pandas', 'pyarrow','zstandard')
+HANDLER = 'process_lichess.main'
+IMPORTS = ('@INZYNIERKA.procedures_tasks.python_code/process_lichess.py',
+'@INZYNIERKA.PROCEDURES_TASKS.python_code/find_eco.py'
+)
+;
+
+
+
+CREATE OR REPLACE TASK INZYNIERKA.procedures_tasks.TASK_lichess
+    SCHEDULE = 'USING CRON 0 0 2 * * UTC'
+    USER_TASK_TIMEOUT_MS = 172800000
+AS
+    CALL INZYNIERKA.procedures_tasks.PROC_lichess();
+ALTER TASK INZYNIERKA.PROCEDURES_TASKS.TASK_twic RESUME;
+
 
 
