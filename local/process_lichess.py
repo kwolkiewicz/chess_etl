@@ -7,7 +7,6 @@ import os
 from find_eco import find_eco
 import re
 import zstandard as zstd
-import typing
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
      #'White', 'Black', 
@@ -33,10 +32,12 @@ ALL_COLUMNS = [
 ]
 BASE_DIR = Path(__file__).resolve().parent
 LICHESS_HISTORY_FILE = BASE_DIR / "metadata" / "processed_lichess.csv"
-TMP_DIR = Path(r"E:\tmp") #BASE_DIR / "tmp"
-FINAL_DIR = Path(r"E:\Nowy folder") #BASE_DIR / "data_warehouse" / "lichess"
+#TMP_DIR = Path(r"E:\tmp") #BASE_DIR / "tmp"
+TMP_DIR = Path(BASE_DIR / "tmp") #BASE_DIR / "tmp"
+#FINAL_DIR = Path(r"E:\Nowy folder") #BASE_DIR / "data_warehouse" / "lichess"
+FINAL_DIR = Path(BASE_DIR / "data_warehouse" / "lichess") #BASE_DIR / "data_warehouse" / "lichess"
 TMP_FILE = TMP_DIR / "lichess_temp.pgn.zst"
-BATCH_SIZE = 100000
+BATCH_SIZE = 100_000
 def parse_game(stream): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
     num_spaces = 0
@@ -107,6 +108,7 @@ def process_from_file_id(year, month):
             month_str = str(month)
         url = f"https://database.lichess.org/standard/lichess_db_standard_rated_{year}-{month_str}.pgn.zst"
         os.makedirs(FINAL_DIR, exist_ok=True)
+        os.makedirs(TMP_DIR, exist_ok=True)
         with requests.get(url, stream=True, timeout=30) as r:
             if r.status_code == 200:
                 with open(TMP_FILE, 'wb') as f:
@@ -155,15 +157,15 @@ def process_from_file_id(year, month):
 
 os.makedirs(LICHESS_HISTORY_FILE.parent, exist_ok=True)
 if not LICHESS_HISTORY_FILE.exists():
-    year = 2020
-    month = 12
+    year = 2026
+    month = 3
     df = pd.DataFrame(columns=['year', 'month'])
     df.to_csv(LICHESS_HISTORY_FILE, index=False)
 else:
     df = pd.read_csv(LICHESS_HISTORY_FILE)
     if df.empty:
-        year = 2020
-        month = 12
+        year = 2026
+        month = 3
     else:
         df = df.sort_values(by=['year', 'month'], ascending=[False, False])
         latest_row = df.iloc[0]
