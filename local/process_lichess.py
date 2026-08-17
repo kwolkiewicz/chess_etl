@@ -7,6 +7,7 @@ import os
 from find_eco import find_eco
 import re
 import zstandard as zstd
+import time
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
      #'White', 'Black', 
@@ -116,9 +117,9 @@ def process_from_file_id(year, month):
                     for chunk in r.iter_content(chunk_size=8192 * 1024):
                         f.write(chunk)
                         downloaded += len(chunk)
-                        print(f"Downloaded: {downloaded / (1024**3):.2f} GB", end='\r')
+                        print(f"{time.ctime(time.time())}Downloaded: {downloaded / (1024**3):.2f} GB", end='\r')
             else:
-                print(f"File lichess_db_standard_rated_{year}-{month_str}.pgn.zst not found. Stopping.")             
+                print(f"{time.ctime(time.time())}: File lichess_db_standard_rated_{year}-{month_str}.pgn.zst not found. Stopping.")             
                 return 
 
         with open(TMP_FILE, 'rb') as f:
@@ -135,7 +136,7 @@ def process_from_file_id(year, month):
                         counter += 1
                         if counter % BATCH_SIZE == 0:
                             #print(games_list)
-                            print(f"Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}")
+                            print(f"{time.ctime(time.time())}: Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}")
                             save_to_parquet(games_list, TMP_DIR)
                             games_list = []
                     if res is None:
