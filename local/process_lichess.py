@@ -10,9 +10,9 @@ import zstandard as zstd
 import time
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
-     #'White', 'Black', 
+    'White', 'Black', 
     'Result', 
-    #'UTCDate', 'UTCTime', 
+    'UTCDate', 'UTCTime', 
     'WhiteElo', 'BlackElo', #'WhiteRatingDiff', 
     #'BlackRatingDiff',
     #'ECO', 'Opening',
