@@ -1,4 +1,5 @@
 import io
+import time
 import pandas as pd
 from pathlib import Path
 import os
@@ -121,7 +122,7 @@ def process_from_file_id(year, month):
             try:
                 trigger_github(url, remote_path=f"dbfs:{BRONZE / f'lichess_db_standard_rated_{year}-{month_str}.pgn.zst'}", use_proxy = False, stream_download=True)
             except:
-                print(f"File lichess_db_standard_rated_{year}-{month_str}.pgn.zst not found. Stopping.")             
+                print(f"{time.ctime(time.time())}:File lichess_db_standard_rated_{year}-{month_str}.pgn.zst not found. Stopping.")             
                 return 
 
         with open(path, 'rb') as f:
@@ -140,7 +141,7 @@ def process_from_file_id(year, month):
                             counter += 1
                             if counter % BATCH_SIZE == 0:
                                 #print(games_list)
-                                print(f"Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}")
+                                print(f"{time.ctime(time.time())}:Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}")
                                 save_to_silver_delta(games_list, f_out, is_first_batch= first_write)
                                 first_write = False
                                 games_list = []
@@ -149,7 +150,7 @@ def process_from_file_id(year, month):
 
                     if games_list:
                         save_to_silver_delta(games_list, f_out, is_first_batch=first_write)
-                    print(f'Finished transforming data for {year}-{month_str}. Total games processed: {counter}')
+                    print(f'{time.ctime(time.time())}:Finished transforming data for {year}-{month_str}. Total games processed: {counter}')
 
             spark.read.format('csv').option('header', 'true').schema(table_schema).\
             load(str(TMP_PATH / f'lichess_games_{year}_{month_str}.csv')).\
