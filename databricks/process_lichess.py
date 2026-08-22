@@ -133,6 +133,7 @@ def process_from_file_id(year, month):
                 games_list = []
                 counter = 0
                 first_write = True
+                print(f"{time.ctime(time.time())}: Started processing games for {year}-{month_str}")
                 with open(TMP_PATH / f'lichess_games_{year}_{month_str}.csv', 'w') as f_out:
                     while True:
                         res =parse_game(stream)
