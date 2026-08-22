@@ -129,6 +129,7 @@ def process_from_file_id(year, month):
                 stream = io.TextIOWrapper(reader, encoding='utf-8')
                 games_list = []
                 counter = 0
+                print(f"{time.ctime(time.time())}: Started processing games for {year}-{month_str}")
                 while True:
                     res =parse_game(stream)
                     if res is not None:
