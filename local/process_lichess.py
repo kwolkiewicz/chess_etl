@@ -8,6 +8,8 @@ from find_eco import find_eco
 import re
 import zstandard as zstd
 import time
+import pyarrow as pa
+import pyarrow.parquet as pq
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
     'White', 'Black', 
@@ -70,18 +72,29 @@ def parse_game(stream):
         result['ECO_ID'] = find_eco(game)
         return result
     return None
-def save_to_parquet(games_list, output_dir):
+def save_to_parquet(games_list, output_dir, writers):
     if games_list:
         df_games = pd.DataFrame(games_list)
         df_games['year'] = df_games['Date'].str[:4].astype(int)
         df_games['month'] = df_games['Date'].str[5:7].astype(int)
         df_games['day'] = df_games['Date'].str[8:10].astype(int)
-        df_games.to_parquet(
-        output_dir,
-        engine='pyarrow',
-        index=False,
-        partition_cols=['year', 'month', 'day']
-        )
+        for day, group in df_games.groupby('day'):
+            if day not in writers:
+                day_dir = Path(output_dir) / f"year={group['year'].iloc[0]}" / f"month={group['month'].iloc[0]}" / f"day={day}"
+                day_dir.mkdir(parents=True, exist_ok=True)
+                file_path = day_dir / "data.parquet"
+                
+                clean_df = group.drop(columns=['day', 'month', 'year'])
+                table = pa.Table.from_pandas(clean_df, preserve_index=False)
+                writer = pq.ParquetWriter(file_path, table.schema)
+                writer.write_table(table)
+                writers[day] = writer
+            else:
+                clean_df = group.drop(columns=['day', 'month', 'year'])
+                table = pa.Table.from_pandas(clean_df, preserve_index=False)
+                writers[day].write_table(table)
+            
+    return writers
 def moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR):
     tmp_dir = Path(TMP_DIR)
     final_dir = Path(FINAL_DIR)
@@ -121,7 +134,7 @@ def process_from_file_id(year, month):
             else:
                 print(f"{time.ctime(time.time())}: File lichess_db_standard_rated_{year}-{month_str}.pgn.zst not found. Stopping.")             
                 return 
-
+        writers = {}
         with open(TMP_FILE, 'rb') as f:
 
             dctx = zstd.ZstdDecompressor()
@@ -138,15 +151,16 @@ def process_from_file_id(year, month):
                         if counter % BATCH_SIZE == 0:
                             #print(games_list)
                             print(f"{time.ctime(time.time())}: Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}")
-                            save_to_parquet(games_list, TMP_DIR)
+                            writers = save_to_parquet(games_list, TMP_DIR, writers)
                             games_list = []
                     if res is None:
                         break
 
 
             if games_list:
-                save_to_parquet(games_list, TMP_DIR)
-            
+                writers = save_to_parquet(games_list, TMP_DIR, writers)
+            for w in writers.values():
+                w.close()
             moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR)
             checkpoint_df = pd.DataFrame({'year': [year], 'month': [month]})
             checkpoint_df.to_csv(
