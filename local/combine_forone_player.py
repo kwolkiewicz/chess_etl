@@ -6,9 +6,31 @@ from find_eco import find_eco
 from pathlib import Path
 import duckdb
 from weather import fetch_weather_data
-ALL_COLUMNS = ["Event", "Site", "Date", "White", "Black", "Result",
-               "UTCDate", "UTCTime", "WhiteElo", "BlackElo", "TimeControl", "Termination", 
+ALL_COLUMNS = [
+    'Event', 'Site', 'Date',# 'Round',
+    'White', 'Black', 
+    'Result', 
+    'UTCDate', 'UTCTime', 
+    'WhiteElo', 'BlackElo', #'WhiteRatingDiff', 
+    #'BlackRatingDiff',
+    #'ECO', 'Opening',
+    'TimeControl', 
+    'Termination'
+    #, 'time_class',
+    'Moves'
+    ,'BlackTitle', 'WhiteTitle' ,
+    # 'Variation'
+    #'WhiteFideId', 
+    #'BlackFideId',
+    #'EventDate'
+    #, 'EventType'
+    # 'WhiteTeam', 'BlackTeam',
+    #'CurrentPosition', 'Timezone', 'ECOUrl', 'StartTime','EndDate', 'EndTime', 'Link',
+    #,'Source',
+    'ECO_ID'  
 ]
+
+
 BASE_DIR = Path(__file__).resolve().parent
 
 # https://api.chess.com/pub/player/toniejatoty/games/2020/07
@@ -123,27 +145,29 @@ def parse_game_lichess(stream, source):
 
     return result
 def create_chesscom_rating_history(username, df_chesscom):
-    points_df=pd.DataFrame(columns = ['PlayerID', 'Rating', 'Date', 'Tempo'])
-    points_df = points_df.astype({'PlayerID': int, 'Rating': int, 'Date': 'datetime64[ns]', 'Tempo': 'category'})
     bullet_games = []
     blitz_games = []
     rapid_games = []
-    for  row in df_chesscom.groupby('UTCDate').last().itertuples():
+    classical_games = []
+    df_chesscom = df_chesscom.sort_values(['UTCDate', 'UTCTime'])
+    for  row in df_chesscom.groupby(['UTCDate', 'time_class'],as_index=False).last().itertuples():
         tempo = row.time_class
         waswhite = row.White == username
         if waswhite:
             rating = row.WhiteElo
         else:
             rating = row.BlackElo
-        date = pd.to_datetime(row.Index).date()
+        date = pd.to_datetime(row.UTCDate).date()
         if tempo == 'bullet':
             bullet_games.append({'Rating': rating, 'Date': date, 'Tempo': 'Bullet', 'Source': 'chesscom'})
         if tempo == 'blitz':
             blitz_games.append({'Rating': rating, 'Date': date, 'Tempo': 'Blitz', 'Source': 'chesscom'})
         if tempo == 'rapid':
             rapid_games.append({'Rating': rating, 'Date': date, 'Tempo': 'Rapid', 'Source': 'chesscom'})
+        if tempo == 'classical': # do sprawdzenia 
+            classical_games.append({'Rating': rating, 'Date': date, 'Tempo': 'Classical', 'Source': 'chesscom'})
             
-    return bullet_games, blitz_games, rapid_games
+    return bullet_games, blitz_games, rapid_games, classical_games
 
 def find_games_by_chesscom_username(username):
     if not username:
@@ -173,8 +197,9 @@ def find_games_by_chesscom_username(username):
         else:
             print(f"Error downloading {archive_url}: {archive_response.status_code}")
     df = pd.DataFrame(chess_games)
-    bullet, blitz, rapid = create_chesscom_rating_history(username, df)
-    ratings = pd.DataFrame(bullet + blitz + rapid)
+    bullet, blitz, rapid, classical = create_chesscom_rating_history(username, df)
+    df=df.drop(columns=['time_class'])
+    ratings = pd.DataFrame(bullet + blitz + rapid + classical)
     return df, ratings
 
 def create_lichess_rating_history(games, username):
@@ -275,15 +300,17 @@ lichess_username = 'PolishGegacz'
 chesscom_username = 'toniejatoty'
 fide_id = 2016192#1503014
 if lichess_username is not None:
-    df_lichess, ratings = find_games_by_lichess_username(lichess_username)
+    df_lichess, lichess_ratings = find_games_by_lichess_username(lichess_username)
 if chesscom_username is not None:
-    df_chesscom, ratings = find_games_by_chesscom_username(chesscom_username)
+    df_chesscom, chesscom_ratings = find_games_by_chesscom_username(chesscom_username)
 if fide_id is not None:
     df_fide_history = get_player_full_profile_fide(fide_id)
     df_twic_games = find_games_by_fide_id(fide_id)
 df_games = pd.concat([df_lichess, df_chesscom, df_twic_games], ignore_index=True)
 
-print(df_games)
+#print(df_games)
+print(df_chesscom)
+print(chesscom_ratings)
 
 # #df_twic_weather = fetch_weather_data(df_twic_games, "Warsaw")
 # #print(df_twic_weather)
