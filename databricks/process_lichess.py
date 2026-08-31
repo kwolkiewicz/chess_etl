@@ -10,6 +10,7 @@ from download_file_using_github_action import trigger_github
 from databricks.connect import DatabricksSession
 from multiprocessing import Pool
 spark = DatabricksSession.builder.getOrCreate()
+import psutil
 SHARED_ECO_DICT, SHARED_MAX_MOVES = init_eco_dict(spark)
 NUM_WORKERS = 4
 ALL_COLUMNS = [
@@ -45,6 +46,23 @@ BATCH_SIZE = 100_000
 spark.sql("CREATE VOLUME IF NOT EXISTS workspace.default.tmp")
 table_schema = None
 
+
+
+CURRENT_PROCESS = psutil.Process(os.getpid())
+
+def get_current_metrics():
+    processes = [CURRENT_PROCESS] + CURRENT_PROCESS.children(recursive=True)
+    
+    total_rss_bytes = 0
+    for p in processes:
+        try:
+            total_rss_bytes += p.memory_info().rss
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            pass
+            
+    total_ram_gb = total_rss_bytes / (1024 ** 3)
+    cpu_usage = psutil.cpu_percent(interval=None)
+    return total_ram_gb, cpu_usage
 def init_worker(eco_dict, max_moves):
     import find_eco as fe
     fe.ECO_DICT = eco_dict
@@ -186,7 +204,8 @@ def process_from_file_id(year, month):
                                 for parsed_list in results:
                                     games_list.extend(parsed_list)
                                 counter += len(games_list)
-                                print(f"{time.ctime(time.time())}: Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}")
+                                cur_ram, cpu_usage = get_current_metrics()
+                                print(f"{time.ctime(time.time())}: Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}, resource usage: RAM: {cur_ram:.1f} GB | CPU: {cpu_usage:.1f}%")
                                 save_to_silver_delta(games_list, f_out, is_first_batch= first_write)
                                 games_list = []
                                 chunk = []
