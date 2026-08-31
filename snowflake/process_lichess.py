@@ -1,12 +1,19 @@
 import io
+import os
 import pandas as pd
 import re
 import logging
 import find_eco
+import time
 #%pip install zstandard
 import traceback
 import zstandard as zstd
 from snowflake.snowpark.files import SnowflakeFile
+from concurrent.futures import ThreadPoolExecutor
+import psutil
+
+CURRENT_PROCESS = psutil.Process(os.getpid())
+NUM_WORKERS = 4
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
     'White', 'Black', 
@@ -33,17 +40,24 @@ ALL_COLUMNS = [
 SILVER = 'INZYNIERKA.SILVER.LICHESS'
 BRONZE = '@INZYNIERKA.BRONZE.LICHESS'
 CHECKPOINT ='INZYNIERKA.CHECKPOINT.LICHESS'
-TMP_SILVER = f"{SILVER}_TMP"
+#TMP_SILVER = f"{SILVER}_TMP"
 BATCH_SIZE = 100_000
 
 # session.use_database('INZYNIERKA')
 # session.use_schema('SILVER')
 
-def parse_game(stream): 
+
+def get_current_metrics():
+    ram_bytes = CURRENT_PROCESS.memory_info().rss
+    ram_gb = ram_bytes / (1024 ** 3)
+    cpu_usage = psutil.cpu_percent(interval=None)
+    
+    return ram_gb, cpu_usage
+def parse_games(lines_list): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
     num_spaces = 0
     game =''
-    for line in stream:    
+    for line in lines_list:    
         key=''
         if line[0] == '[':
             for i in range(1,len(line)):
@@ -70,6 +84,30 @@ def parse_game(stream):
         result['ECO_ID'] = find_eco.find_eco(game)
         return result
     return None
+def parse_games_chunk(chunk):
+    result_list = []
+    
+    for raw_game in chunk:
+        res = parse_games(raw_game)
+        
+        if res is not None:
+            result_list.append(res)
+            
+    return result_list
+
+def read_raw_game(stream):
+    lines = []
+    num_spaces = 0
+    for line in stream:
+        lines.append(line)
+        if line == '\n':
+            num_spaces += 1
+            if num_spaces == 2:
+                return lines
+    if lines == []:
+        return None
+    return lines
+
 def save_to_silver(games_list,session):
     
     if games_list:
@@ -82,7 +120,7 @@ def save_to_silver(games_list,session):
         df_games['WhiteTitle'] = df_games['WhiteTitle'].fillna('NULL').astype(str)
         df_games_snowpark = session.create_dataframe(df_games)
     
-        df_games_snowpark.write.mode('append').save_as_table(TMP_SILVER)
+        df_games_snowpark.write.mode('append').save_as_table(SILVER)
     
 # def moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR):
 #     tmp_dir = Path(TMP_DIR)
@@ -101,7 +139,7 @@ def save_to_silver(games_list,session):
     
 def process_from_file_id(year, month, session):
     while True:        
-        session.sql(f"DROP TABLE IF EXISTS {TMP_SILVER}").collect()
+        #session.sql(f"DROP TABLE IF EXISTS {TMP_SILVER}").collect()
         month+=1 
         if month > 12:
             month = 1
@@ -123,38 +161,47 @@ def process_from_file_id(year, month, session):
             break
         try:
             session.sql('Begin Transaction').collect()
+            try:
+                session.sql(f"DELETE FROM {SILVER} WHERE \"year\" = {year} AND \"month\" = {month}").collect() 
+            except Exception as e:
+                logging.error(f"Error during delete step: {e}")
             with session.file.get_stream(path) as f:
                 dctx = zstd.ZstdDecompressor()
                 with dctx.stream_reader(f) as reader:
                     stream = io.TextIOWrapper(reader, encoding='utf-8')
                     games_list = []
+                    chunk = []
                     counter = 0
-                    while True:
-                        res =parse_game(stream)
-                        if res is not None:
-                            games_list.append(res)
-                            counter += 1
-                            if counter % BATCH_SIZE == 0:
-                                #print(games_list)
-                                logging.info(f"Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}")
+                    with ThreadPoolExecutor(max_workers=NUM_WORKERS) as pool:
+                        while True:
+                            raw_lines = read_raw_game(stream)
+                            if raw_lines is not None:
+                                chunk.append(raw_lines)
+                            if raw_lines is None or len(chunk) == BATCH_SIZE:
+                                if len(chunk) == 0:
+                                    break
+                                sub_size = max(1, len(chunk) // NUM_WORKERS)
+                                sub_chunks = [chunk[i:i + sub_size] for i in range(0, len(chunk), sub_size)]
+
+                                results = pool.map(parse_games_chunk, sub_chunks)
+                                for parsed_list in results:
+                                    games_list.extend(parsed_list)
+                                counter += len(games_list)
+                                cur_ram, cpu_usage = get_current_metrics()
+                                print(f"{time.ctime(time.time())}: Saving batch of {len(chunk)} games for {year}-{month_str}, counter: {counter}, resource usage: RAM: {cur_ram:.1f} GB | CPU: {cpu_usage:.1f}%")
                                 save_to_silver(games_list,session)
                                 games_list = []
-                        if res is None:
-                            break
+                                chunk = []
+                                if raw_lines is None:
+                                    break
+                logging.info(f'{time.ctime(time.time())}:Finished transforming data for {year}-{month_str}. Total games processed: {counter}')
 
-                    if games_list:
-                        save_to_silver(games_list,session)
-                logging.info(f'Finished transforming data for {year}-{month_str}. Total games processed: {counter}')
-                try:
-                    session.sql(f"DELETE FROM {SILVER} WHERE \"year\" = {year} AND \"month\" = {month}").collect() 
-                except Exception as e:
-                    logging.error(f"Error during delete step: {e}")
-                df_to_save = session.table(TMP_SILVER)
-                df_to_save.write.mode('append').save_as_table(SILVER)
+                #df_to_save = session.table(TMP_SILVER)
+                #df_to_save.write.mode('append').save_as_table(SILVER)
                 checkpoint_df = pd.DataFrame({'year': [year], 'month': [month]})
                 df_snowpark_checkpoint = session.create_dataframe(checkpoint_df)
                 df_snowpark_checkpoint.write.mode('append').save_as_table(CHECKPOINT)
-                session.sql(f"DROP TABLE IF EXISTS {TMP_SILVER}").collect()
+                #session.sql(f"DROP TABLE IF EXISTS {TMP_SILVER}").collect()
                 session.sql('COMMIT').collect()
         except Exception as e:
             logging.error(f"{traceback.format_exc()}")
