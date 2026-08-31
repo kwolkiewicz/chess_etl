@@ -207,6 +207,7 @@ def process_from_file_id(year, month):
                                 cur_ram, cpu_usage = get_current_metrics()
                                 print(f"{time.ctime(time.time())}: Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}, resource usage: RAM: {cur_ram:.1f} GB | CPU: {cpu_usage:.1f}%")
                                 save_to_silver_delta(games_list, f_out, is_first_batch= first_write)
+                                first_write = False
                                 games_list = []
                                 chunk = []
                                 if raw_lines is None:
