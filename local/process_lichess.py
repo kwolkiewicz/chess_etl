@@ -2,6 +2,7 @@ import io
 import shutil
 import pandas as pd
 from pathlib import Path
+import psutil
 import requests
 import os
 from find_eco import find_eco
@@ -10,6 +11,8 @@ import zstandard as zstd
 import time
 import pyarrow as pa
 import pyarrow.parquet as pq
+from multiprocessing import Pool
+NUM_WORKERS = 4
 ALL_COLUMNS = [
     'Event', 'Site', 'Date',# 'Round',
     'White', 'Black', 
@@ -41,11 +44,20 @@ TMP_DIR = Path(BASE_DIR / "tmp") #BASE_DIR / "tmp"
 FINAL_DIR = Path(BASE_DIR / "data_warehouse" / "lichess") #BASE_DIR / "data_warehouse" / "lichess"
 TMP_FILE = TMP_DIR / "lichess_temp.pgn.zst"
 BATCH_SIZE = 100_000
-def parse_game(stream): 
+CURRENT_PROCESS = psutil.Process(os.getpid())
+
+def get_current_metrics():
+    mem_info = CURRENT_PROCESS.memory_info()
+    current_ram_mb = mem_info.rss /1024/ 1024/1024
+    peak_ram_mb = getattr(mem_info, 'peak_wset', mem_info.rss) /1024/ 1024/1024
+    cpu_usage = psutil.cpu_percent(interval=None)
+    return current_ram_mb, peak_ram_mb, cpu_usage
+
+def parse_games(lines_list): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
     num_spaces = 0
     game =''
-    for line in stream:    
+    for line in lines_list:    
         key=''
         if line[0] == '[':
             for i in range(1,len(line)):
@@ -72,6 +84,34 @@ def parse_game(stream):
         result['ECO_ID'] = find_eco(game)
         return result
     return None
+
+
+
+
+def parse_games_chunk(chunk):
+    result_list = []
+    
+    for raw_game in chunk:
+        res = parse_games(raw_game)
+        
+        if res is not None:
+            result_list.append(res)
+            
+    return result_list
+
+def read_raw_game(stream):
+    lines = []
+    num_spaces = 0
+    for line in stream:
+        lines.append(line)
+        if line == '\n':
+            num_spaces += 1
+            if num_spaces == 2:
+                return lines
+    if lines == []:
+        return None
+    return lines
+
 def save_to_parquet(games_list, output_dir, writers):
     if games_list:
         df_games = pd.DataFrame(games_list)
@@ -135,30 +175,39 @@ def process_from_file_id(year, month):
                 print(f"{time.ctime(time.time())}: File lichess_db_standard_rated_{year}-{month_str}.pgn.zst not found. Stopping.")             
                 return 
         writers = {}
+        games_list = []
+        chunk = []
         with open(TMP_FILE, 'rb') as f:
 
             dctx = zstd.ZstdDecompressor()
             with dctx.stream_reader(f) as reader:
                 stream = io.TextIOWrapper(reader, encoding='utf-8')
-                games_list = []
+                
                 counter = 0
                 print(f"{time.ctime(time.time())}: Started processing games for {year}-{month_str}")
-                while True:
-                    res =parse_game(stream)
-                    if res is not None:
-                        games_list.append(res)
-                        counter += 1
-                        if counter % BATCH_SIZE == 0:
-                            #print(games_list)
-                            print(f"{time.ctime(time.time())}: Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}")
+                with Pool(processes=NUM_WORKERS) as pool:
+                    
+                    while True:
+                        raw_lines = read_raw_game(stream)
+                        if raw_lines is not None:
+                            chunk.append(raw_lines)
+                        if raw_lines is None or len(chunk) == BATCH_SIZE:
+                            if len(chunk) == 0:
+                                break
+                            sub_size = max(1, len(chunk) // NUM_WORKERS)
+                            sub_chunks = [chunk[i:i + sub_size] for i in range(0, len(chunk), sub_size)]
+                            results = pool.map(parse_games_chunk, sub_chunks)
+                            for parsed_list in results:
+                                games_list.extend(parsed_list)
+                            counter += len(games_list)
+                            cur_ram, peak_ram, cpu_usage = get_current_metrics()
+                            print(f"{time.ctime(time.time())}: Saving batch of {BATCH_SIZE} games for {year}-{month_str}, counter: {counter}, resource usage: RAM: {cur_ram:.1f} GB | Peak RAM: {peak_ram:.1f} GB | CPU: {cpu_usage:.1f}%")
                             writers = save_to_parquet(games_list, TMP_DIR, writers)
                             games_list = []
-                    if res is None:
-                        break
+                            chunk = []
+                            if raw_lines is None:
+                                break
 
-
-            if games_list:
-                writers = save_to_parquet(games_list, TMP_DIR, writers)
             for w in writers.values():
                 w.close()
             moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR)
@@ -170,25 +219,26 @@ def process_from_file_id(year, month):
                 header=False 
             )
             os.remove(TMP_FILE)
-
-os.makedirs(LICHESS_HISTORY_FILE.parent, exist_ok=True)
-if not LICHESS_HISTORY_FILE.exists():
-    year = 2026
-    month = 2
-    df = pd.DataFrame(columns=['year', 'month'])
-    df.to_csv(LICHESS_HISTORY_FILE, index=False)
-else:
-    df = pd.read_csv(LICHESS_HISTORY_FILE)
-    if df.empty:
+if __name__ == '__main__':
+        
+    os.makedirs(LICHESS_HISTORY_FILE.parent, exist_ok=True)
+    if not LICHESS_HISTORY_FILE.exists():
         year = 2026
         month = 2
+        df = pd.DataFrame(columns=['year', 'month'])
+        df.to_csv(LICHESS_HISTORY_FILE, index=False)
     else:
-        df = df.sort_values(by=['year', 'month'], ascending=[False, False])
-        latest_row = df.iloc[0]
-        year = latest_row['year']
-        month = latest_row['month']
+        df = pd.read_csv(LICHESS_HISTORY_FILE)
+        if df.empty:
+            year = 2026
+            month = 2
+        else:
+            df = df.sort_values(by=['year', 'month'], ascending=[False, False])
+            latest_row = df.iloc[0]
+            year = latest_row['year']
+            month = latest_row['month']
 
-process_from_file_id(year, month)
+    process_from_file_id(year, month)
 
-#df_to_save = pd.concat([df, df_to_save], ignore_index=True)
-#df_to_save.to_csv(LICHESS_HISTORY_FILE, index=False)
+    #df_to_save = pd.concat([df, df_to_save], ignore_index=True)
+    #df_to_save.to_csv(LICHESS_HISTORY_FILE, index=False)
