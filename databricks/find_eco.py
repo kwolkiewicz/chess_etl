@@ -13,6 +13,7 @@ def init_eco_dict(spark):
     MAX_ECO_MOVES = df_eco_global['pgn_clean'].str.split().str.len().max()    
     del df_eco_global
     gc.collect()
+    return ECO_DICT, MAX_ECO_MOVES
 
 
 def find_eco(game_moves_text):
