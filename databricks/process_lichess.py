@@ -154,7 +154,7 @@ def save_to_silver_delta(games_list, f_out, is_first_batch=False):
 #                 shutil.move(str(item), str(target))
     
 def process_from_file_id(year, month):
-    
+    global spark
     while True:        
         os.makedirs(TMP_PATH, exist_ok=True)
         month+=1 
