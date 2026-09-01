@@ -212,7 +212,7 @@ def process_from_file_id(year, month):
                                 chunk = []
                                 if raw_lines is None:
                                     break
-
+            spark = DatabricksSession.builder.getOrCreate()
             spark.read.format('csv').option('header', 'true').schema(table_schema).\
             load(str(TMP_PATH / f'lichess_games_{year}_{month_str}.csv')).\
             write.format('delta').mode('append').partitionBy('year', 'month', 'day').saveAsTable(SILVER)
