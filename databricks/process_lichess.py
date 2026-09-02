@@ -210,6 +210,15 @@ def process_from_file_id(year, month):
                                 first_write = False
                                 games_list = []
                                 chunk = []
+                                try:
+                                    spark.sql("SELECT 1").collect()
+                                except Exception:
+                                    print("Spark session was interrupted. Restarting...")   
+                                    try:
+                                        spark.stop()
+                                    except Exception:
+                                        pass
+                                    spark = DatabricksSession.builder.getOrCreate()
                                 if raw_lines is None:
                                     break
             spark = DatabricksSession.builder.getOrCreate()
