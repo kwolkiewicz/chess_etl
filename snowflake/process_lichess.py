@@ -1,3 +1,4 @@
+import gc
 import io
 import os
 import pandas as pd
@@ -9,7 +10,7 @@ import time
 import traceback
 import zstandard as zstd
 from snowflake.snowpark.files import SnowflakeFile
-from concurrent.futures import ThreadPoolExecutor
+from multiprocessing import Pool
 import psutil
 
 CURRENT_PROCESS = psutil.Process(os.getpid())
@@ -42,6 +43,7 @@ BRONZE = '@INZYNIERKA.BRONZE.LICHESS'
 CHECKPOINT ='INZYNIERKA.CHECKPOINT.LICHESS'
 #TMP_SILVER = f"{SILVER}_TMP"
 BATCH_SIZE = 100_000
+STAGE_TEMP = '@INZYNIERKA.TEMP.LICHESS_STAGE'
 
 # session.use_database('INZYNIERKA')
 # session.use_schema('SILVER')
@@ -107,20 +109,34 @@ def read_raw_game(stream):
     if lines == []:
         return None
     return lines
-
-def save_to_silver(games_list,session):
+def save_to_silver(session):
+    session.sql(f"""
+                    COPY INTO {SILVER}
+                    FROM {STAGE_TEMP}/
+                    FILE_FORMAT = (TYPE = PARQUET)
+                    MATCH_BY_COLUMN_NAME = CASE_INSENSITIVE
+                    PURGE = TRUE;
+                """).collect()
+def save_to_tmp(games_list,session,batch_idx):
     
     if games_list:
         df_games = pd.DataFrame(games_list)
         df_games['year'] = df_games['Date'].str[:4].astype(int)
         df_games['month'] = df_games['Date'].str[5:7].astype(int)
         df_games['day'] = df_games['Date'].str[8:10].astype(int)
-        #path = TMP_PATH / f'lichess_games_{file_name}.parquet'
+        
         df_games['BlackTitle'] = df_games['BlackTitle'].fillna('NULL').astype(str)
         df_games['WhiteTitle'] = df_games['WhiteTitle'].fillna('NULL').astype(str)
-        df_games_snowpark = session.create_dataframe(df_games)
-    
-        df_games_snowpark.write.mode('append').save_as_table(SILVER)
+        path = f'/tmp/lichess_games_{batch_idx}.parquet'
+        
+        #df_games_snowpark = session.create_dataframe(df_games)
+        df_games.to_parquet(path)
+        session.file.put(path, f"{STAGE_TEMP}/",overwrite=True, auto_compress=False)
+        os.remove(path)
+        if batch_idx <=BATCH_SIZE:
+            empty_snowpark_df = session.create_dataframe(df_games.head(0))
+            empty_snowpark_df.write.mode('append').save_as_table(SILVER)
+#        df_games_snowpark.write.mode('append').save_as_table(SILVER)
     
 # def moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR):
 #     tmp_dir = Path(TMP_DIR)
@@ -160,11 +176,14 @@ def process_from_file_id(year, month, session):
             logging.warning(f'File for Year: {year}, Month: {month} not found. Stopping.')
             break
         try:
-            session.sql('Begin Transaction').collect()
             try:
                 session.sql(f"DELETE FROM {SILVER} WHERE \"year\" = {year} AND \"month\" = {month}").collect() 
             except Exception as e:
                 logging.error(f"Error during delete step: {e}")
+            try:
+                session.sql(f"REMOVE {STAGE_TEMP}/").collect()
+            except Exception as e:
+                logging.error(f"Error during remove step: {e}")
             with session.file.get_stream(path) as f:
                 dctx = zstd.ZstdDecompressor()
                 with dctx.stream_reader(f) as reader:
@@ -172,7 +191,8 @@ def process_from_file_id(year, month, session):
                     games_list = []
                     chunk = []
                     counter = 0
-                    with ThreadPoolExecutor(max_workers=NUM_WORKERS) as pool:
+                    #with ProcessPoolExecutor(max_workers=NUM_WORKERS) as pool:
+                    with Pool(processes=NUM_WORKERS) as pool:
                         while True:
                             raw_lines = read_raw_game(stream)
                             if raw_lines is not None:
@@ -188,29 +208,40 @@ def process_from_file_id(year, month, session):
                                     games_list.extend(parsed_list)
                                 counter += len(games_list)
                                 cur_ram, cpu_usage = get_current_metrics()
-                                print(f"{time.ctime(time.time())}: Saving batch of {len(chunk)} games for {year}-{month_str}, counter: {counter}, resource usage: RAM: {cur_ram:.1f} GB | CPU: {cpu_usage:.1f}%")
-                                save_to_silver(games_list,session)
+                                logging.info(f"{time.ctime(time.time())}: Saving batch of {len(chunk)} games for {year}-{month_str}, counter: {counter}, resource usage: RAM: {cur_ram:.1f} GB | CPU: {cpu_usage:.1f}%")
+                                save_to_tmp(games_list,session, counter)
                                 games_list = []
                                 chunk = []
                                 if raw_lines is None:
                                     break
                 logging.info(f'{time.ctime(time.time())}:Finished transforming data for {year}-{month_str}. Total games processed: {counter}')
-
+                save_to_silver(session)
                 #df_to_save = session.table(TMP_SILVER)
                 #df_to_save.write.mode('append').save_as_table(SILVER)
                 checkpoint_df = pd.DataFrame({'year': [year], 'month': [month]})
                 df_snowpark_checkpoint = session.create_dataframe(checkpoint_df)
                 df_snowpark_checkpoint.write.mode('append').save_as_table(CHECKPOINT)
                 #session.sql(f"DROP TABLE IF EXISTS {TMP_SILVER}").collect()
-                session.sql('COMMIT').collect()
+                
         except Exception as e:
             logging.error(f"{traceback.format_exc()}")
-            session.sql('ROLLBACK').collect()
+            try:
+                session.sql(f"DELETE FROM {SILVER} WHERE \"year\" = {year} AND \"month\" = {month}").collect() 
+            except Exception as e:
+                logging.error(f"Error during cleanup step: {e}")
             break
 def main(session):
     try:
+        
         find_eco.init_eco_dict(session)
         session.sql(f"Create schema if not exists INZYNIERKA.CHECKPOINT").collect()
+
+        stage_name = STAGE_TEMP.lstrip('@')
+        schema_name = stage_name.rsplit('.', 1)[0]
+        
+        session.sql(f"CREATE SCHEMA IF NOT EXISTS {schema_name}").collect()
+        session.sql(f"CREATE STAGE IF NOT EXISTS {stage_name}").collect()
+
         res = session.sql(f'select count(1) from {CHECKPOINT}').collect()
         if res[0][0]<1:
             raise Exception()
