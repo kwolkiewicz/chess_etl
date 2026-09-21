@@ -1,0 +1,22 @@
+name: Check Hardware Specs
+
+on:
+  workflow_dispatch: 
+
+jobs:
+  inspect-hardware:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sprawdź specyfikację sprzętową
+        run: |
+          echo "=== PROCESOR (CPU) ==="
+          lscpu
+          
+          echo "=== PAMIĘĆ RAM ==="
+          free -h
+          
+          echo "=== DYSK TWARDY ==="
+          df -h
+          
+          echo "=== SYSTEM I KERNEL ==="
+          uname -a
