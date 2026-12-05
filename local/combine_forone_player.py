@@ -1,3 +1,4 @@
+import time
 import requests
 import io
 import pandas as pd
@@ -15,10 +16,10 @@ ALL_COLUMNS = [
     #'BlackRatingDiff',
     #'ECO', 'Opening',
     'TimeControl', 
-    'Termination'
+    'Termination',
     #, 'time_class',
-    'Moves'
-    ,'BlackTitle', 'WhiteTitle' ,
+    'Moves',
+    'BlackTitle', 'WhiteTitle' ,
     # 'Variation'
     #'WhiteFideId', 
     #'BlackFideId',
@@ -217,7 +218,7 @@ def create_lichess_rating_history(games, username):
 def find_games_by_lichess_username(username):
     if not username:
         return pd.DataFrame(), pd.DataFrame()
-    lichess_path = str(BASE_DIR / "data_warehouse" / "lichess"/ "**" / "*.parquet")
+    lichess_path = str(BASE_DIR / "data_warehouse" / "lichess"/ "year=*" / "month=*" / "day=*" /  "*.parquet")
     query = """
         SELECT *
         FROM read_parquet(?)
@@ -300,7 +301,9 @@ lichess_username = 'PolishGegacz'
 chesscom_username = 'toniejatoty'
 fide_id = 2016192#1503014
 if lichess_username is not None:
+    print(f"start lichess: {time.time()}")
     df_lichess, lichess_ratings = find_games_by_lichess_username(lichess_username)
+    print(f"end lichess: {time.time()}")
 if chesscom_username is not None:
     df_chesscom, chesscom_ratings = find_games_by_chesscom_username(chesscom_username)
 if fide_id is not None:
@@ -308,9 +311,11 @@ if fide_id is not None:
     df_twic_games = find_games_by_fide_id(fide_id)
 df_games = pd.concat([df_lichess, df_chesscom, df_twic_games], ignore_index=True)
 
-#print(df_games)
-print(df_chesscom)
-print(chesscom_ratings)
+print(df_games)
+# df_chesscom.to_csv("df_chesscom.csv", index=False)
+# chesscom_ratings.to_csv("chesscom_ratings.csv", index=False)
+# print(df_chesscom)
+# print(chesscom_ratings)
 
 # #df_twic_weather = fetch_weather_data(df_twic_games, "Warsaw")
 # #print(df_twic_weather)
