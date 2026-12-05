@@ -9,7 +9,6 @@ import time
 #%pip install zstandard
 import traceback
 import zstandard as zstd
-from snowflake.snowpark.files import SnowflakeFile
 from multiprocessing import Pool
 import psutil
 
@@ -42,7 +41,7 @@ SILVER = 'INZYNIERKA.SILVER.LICHESS'
 BRONZE = '@INZYNIERKA.BRONZE.LICHESS'
 CHECKPOINT ='INZYNIERKA.CHECKPOINT.LICHESS'
 #TMP_SILVER = f"{SILVER}_TMP"
-BATCH_SIZE = 100_000
+BATCH_SIZE = 80_000
 STAGE_TEMP = '@INZYNIERKA.TEMP.LICHESS_STAGE'
 
 # session.use_database('INZYNIERKA')
@@ -50,11 +49,20 @@ STAGE_TEMP = '@INZYNIERKA.TEMP.LICHESS_STAGE'
 
 
 def get_current_metrics():
-    ram_bytes = CURRENT_PROCESS.memory_info().rss
-    ram_gb = ram_bytes / (1024 ** 3)
-    cpu_usage = psutil.cpu_percent(interval=None)
+    processes = [CURRENT_PROCESS] + CURRENT_PROCESS.children(recursive=True)
     
-    return ram_gb, cpu_usage
+    total_rss_bytes = 0
+    for p in processes:
+        try:
+            total_rss_bytes += p.memory_info().rss
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            pass
+            
+    total_ram_gb = total_rss_bytes / (1024 ** 3)
+    cpu_usage = psutil.cpu_percent(interval=None)
+    return total_ram_gb, cpu_usage
+
+
 def parse_games(lines_list): 
     result: dict[str, str| int | None] = {col: None for col in ALL_COLUMNS}
     num_spaces = 0
@@ -136,6 +144,8 @@ def save_to_tmp(games_list,session,batch_idx):
         if batch_idx <=BATCH_SIZE:
             empty_snowpark_df = session.create_dataframe(df_games.head(0))
             empty_snowpark_df.write.mode('append').save_as_table(SILVER)
+        del df_games
+        gc.collect()
 #        df_games_snowpark.write.mode('append').save_as_table(SILVER)
     
 # def moves_files_from_tmp_to_final(TMP_DIR, FINAL_DIR):
@@ -192,7 +202,7 @@ def process_from_file_id(year, month, session):
                     chunk = []
                     counter = 0
                     #with ProcessPoolExecutor(max_workers=NUM_WORKERS) as pool:
-                    with Pool(processes=NUM_WORKERS) as pool:
+                    with Pool(processes=NUM_WORKERS, maxtasksperchild=5) as pool:
                         while True:
                             raw_lines = read_raw_game(stream)
                             if raw_lines is not None:

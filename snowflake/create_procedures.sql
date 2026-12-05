@@ -41,12 +41,11 @@ CREATE OR REPLACE PROCEDURE INZYNIERKA.procedures_tasks.PROC_LICHESS()
 RETURNS VARCHAR
 LANGUAGE PYTHON
 RUNTIME_VERSION = '3.11'
-PACKAGES = ('snowflake-snowpark-python', 'pandas', 'pyarrow','zstandard')
+PACKAGES = ('snowflake-snowpark-python', 'pandas', 'pyarrow','zstandard', 'psutil')
 HANDLER = 'process_lichess.main'
 IMPORTS = ('@INZYNIERKA.procedures_tasks.python_code/process_lichess.py',
 '@INZYNIERKA.PROCEDURES_TASKS.python_code/find_eco.py'
-)
-;
+);
 
 
 
@@ -55,7 +54,7 @@ CREATE OR REPLACE TASK INZYNIERKA.procedures_tasks.TASK_lichess
     USER_TASK_TIMEOUT_MS = 172800000
 AS
     CALL INZYNIERKA.procedures_tasks.PROC_lichess();
-ALTER TASK INZYNIERKA.PROCEDURES_TASKS.TASK_twic RESUME;
+ALTER TASK INZYNIERKA.PROCEDURES_TASKS.TASK_lichess RESUME;
 
 
 
